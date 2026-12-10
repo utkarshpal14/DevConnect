@@ -1,3 +1,4 @@
+import CodingProfiles from './CodingProfiles.jsx';
 import React, { useEffect, useState } from 'react';
 import './student.css';
 import {
@@ -200,7 +201,7 @@ export default function StudentPortfolio({ user, onLogout }) {
             {profile.resumeUrl && <a className="resume-link" href={`http://localhost:5000${profile.resumeUrl}`} target="_blank" rel="noreferrer">View current resume -&gt;</a>}
           </aside>
         </section>
-
+        <CodingProfiles />
         <section className="panel collection-panel"><div className="panel-heading"><div><span className="eyebrow">02 / TOOLKIT</span><h3>Skills</h3></div><span className="count-badge">{profile.skills?.length || 0}</span></div><form className="inline-form" onSubmit={handleAddSkill}><input value={skill} onChange={(event) => setSkill(event.target.value)} placeholder="Add a skill, e.g. React" /><button className="secondary-button">Add skill</button></form><div className="tag-list">{profile.skills?.map((item) => <span className="skill-tag" key={item}>{item}<button type="button" aria-label={`Remove ${item}`} onClick={() => updateCollection(removeSkill, item, 'skills')}>x</button></span>)}</div></section>
 
         <section className="student-grid lower-grid"><section className="panel collection-panel"><div className="panel-heading"><div><span className="eyebrow">03 / PROOF</span><h3>Projects</h3></div><span className="count-badge">{profile.projects?.length || 0}</span></div><form className="stack-form" onSubmit={handleAddProject}><input required value={project.title} onChange={(event) => setProject({ ...project, title: event.target.value })} placeholder="Project title" /><textarea required rows="3" value={project.description} onChange={(event) => setProject({ ...project, description: event.target.value })} placeholder="What did you build and why?" /><input value={project.techStack} onChange={(event) => setProject({ ...project, techStack: event.target.value })} placeholder="Tech stack, comma separated" /><div className="form-two"><input value={project.githubUrl} onChange={(event) => setProject({ ...project, githubUrl: event.target.value })} placeholder="GitHub URL" /><input value={project.liveUrl} onChange={(event) => setProject({ ...project, liveUrl: event.target.value })} placeholder="Live URL" /></div><button className="secondary-button">Add project</button></form><div className="item-list">{profile.projects?.map((item) => <article className="list-item" key={item._id}><div><strong>{item.title}</strong><p>{item.description}</p><small>{item.techStack?.join(' / ')}</small></div><button type="button" onClick={() => updateCollection(removeProject, item._id, 'projects')}>Remove</button></article>)}</div></section>
