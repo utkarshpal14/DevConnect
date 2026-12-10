@@ -1,6 +1,7 @@
 import { getToken } from '../auth/storage.js';
 
-const API_BASE_URL = 'http://localhost:5000/api/v1';
+const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '');
+const API_BASE_URL = `${API_BASE}/api/v1`;
 
 const request = async (endpoint, options = {}) => {
   const token = getToken();
@@ -50,5 +51,5 @@ export const closeJob = (jobId) => request(`/jobs/${jobId}/close`, {
 
 export const getRecruiterJobs = async () => {
   // Uses the public jobs endpoint and filters or retrieves list
-  return request('/jobs?limit=100');
+  return request('/jobs/my');
 };
