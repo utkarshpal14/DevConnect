@@ -16,6 +16,35 @@ const router = express.Router();
 // All student portfolio endpoints require authentication and student role
 router.use(authenticate, authorizeRoles('student'));
 
+const StudentProfile = require('../../models/StudentProfile');
+const coding = require('../../services/codingProfiles.service');
+router.get('/coding-profiles', async (req, res, next) => {
+  try { const p = await StudentProfile.findOne({ userId: req.user._id }); res.json({ success: true, data: p?.codingProfiles || {} }); } catch (e) { next(e); }
+});
+router.put('/coding-profiles', async (req, res, next) => {
+  try {
+    const p = await StudentProfile.findOneAndUpdate({ userId: req.user._id }, { $setOnInsert: { userId: req.user._id } }, { upsert: true, new: true });
+    const set = {}, unset = {};
+    for (const k of coding.platforms) {
+      if (!(k in req.body)) continue;
+      const u = req.body[k];
+      if (typeof u !== 'string' || (u && !/^[a-zA-Z0-9_.-]{1,40}$/.test(u))) return res.status(400).json({ message: 'Invalid username' });
+      if (!u) unset[`codingProfiles.${k}`] = 1;
+      else if (p.codingProfiles?.[k]?.username !== u) set[`codingProfiles.${k}`] = { username: u, status: 'pending' };
+    }
+    const update = {}; if (Object.keys(set).length) update.$set = set; if (Object.keys(unset).length) update.$unset = unset;
+    if (Object.keys(update).length) await StudentProfile.updateOne({ _id: p._id }, update);
+    res.json({ success: true, data: await coding.sync(await StudentProfile.findById(p._id)) });
+  } catch (e) { next(e); }
+});
+router.post('/coding-profiles/sync', async (req, res, next) => {
+  try { const p = await StudentProfile.findOne({ userId: req.user._id });
+    if (!p) return res.status(404).json({ message: 'Profile not found' });
+    if (coding.platforms.some(k => Date.now() - new Date(p.codingProfiles?.[k]?.lastAttemptAt || 0) < 300000)) return res.status(429).json({ message: 'Please wait five minutes between syncs' });
+    res.json({ success: true, data: await coding.sync(p, true) });
+  } catch (e) { next(e); }
+});
+
 // Profile management
 router.get('/profile', (req, res, next) => studentsController.getProfile(req, res, next));
 router.post('/profile', validateProfile, (req, res, next) => studentsController.createOrUpdateProfile(req, res, next));
