@@ -110,6 +110,24 @@ const verifyLoginOtp = async ({ email, otp }) => {
 };
 
 /**
+ * Step 1 of Forgot Password: request 6-digit reset OTP email.
+ * @param {{ email }} payload
+ * @returns {Promise<Object>}
+ */
+const requestPasswordReset = async ({ email }) => {
+  return await apiRequest('/auth/forgot-password', 'POST', { email });
+};
+
+/**
+ * Step 2 of Forgot Password: verify reset OTP and set new password.
+ * @param {{ email, otp, newPassword }} payload
+ * @returns {Promise<Object>}
+ */
+const resetPassword = async ({ email, otp, newPassword }) => {
+  return await apiRequest('/auth/reset-password', 'POST', { email, otp, newPassword });
+};
+
+/**
  * Get the current authenticated user.
  * Topics: Fetch with Authorization header, Promises
  *
@@ -187,6 +205,8 @@ export {
   loginUser,
   requestLoginOtp,
   verifyLoginOtp,
+  requestPasswordReset,
+  resetPassword,
   getCurrentUser,
   registerUserWithPromise,
   loginUserWithCallback,
