@@ -31,6 +31,34 @@ class AuthController {
   }
 
   /**
+   * Handle Step 1 of OTP login (verify credentials and send OTP to email)
+   * POST /api/v1/auth/login-otp
+   */
+  async requestLoginOtp(req, res, next) {
+    try {
+      const { email, password } = req.body;
+      const result = await authService.requestLoginOtp({ email, password });
+      return successResponse(res, 200, 'Verification OTP sent to your email', result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Handle Step 2 of OTP login (verify OTP and return JWT)
+   * POST /api/v1/auth/verify-otp
+   */
+  async verifyLoginOtp(req, res, next) {
+    try {
+      const { email, otp } = req.body;
+      const result = await authService.verifyLoginOtp({ email, otp });
+      return successResponse(res, 200, 'OTP verified. Login successful', result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Handle get current user profile
    * GET /api/v1/auth/me
    */
