@@ -262,6 +262,67 @@ class EmailService {
       return { success: false, error: error.message };
     }
   }
+
+  /**
+   * Send a 6-digit login verification OTP email
+   * @param {Object} params
+   * @param {string} params.to - Recipient email address
+   * @param {string} [params.fullName] - Recipient's full name
+   * @param {string} params.otp - 6-digit one-time passcode
+   * @returns {Promise<{success: boolean, messageId?: string, error?: string}>}
+   */
+  async sendLoginOtpEmail({ to, fullName, otp }) {
+    try {
+      const htmlContent = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>DevConnect Login Verification Code</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f1f5f9; margin: 0; padding: 24px; color: #1e293b; }
+    .container { max-width: 560px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }
+    .header { background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); padding: 28px 24px; text-align: center; color: #ffffff; }
+    .header h1 { margin: 0; font-size: 22px; font-weight: 800; }
+    .header p { margin: 6px 0 0; color: #94a3b8; font-size: 13px; }
+    .content { padding: 32px 28px; text-align: center; }
+    .otp-box { display: inline-block; margin: 20px 0; padding: 16px 32px; background: #f8fafc; border: 2px dashed #0d9488; border-radius: 10px; font-family: monospace; font-size: 32px; font-weight: 800; letter-spacing: 8px; color: #0f172a; }
+    .footer { padding: 18px 24px; background: #f8fafc; border-top: 1px solid #e2e8f0; text-align: center; font-size: 12px; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>DevConnect</h1>
+      <p>Login Verification Code</p>
+    </div>
+    <div class="content">
+      <p style="font-size: 15px; color: #334155; margin-top: 0;">
+        Hello <strong>${fullName || 'there'}</strong>, use this one-time passcode to complete your sign-in:
+      </p>
+      <div class="otp-box">${otp}</div>
+      <p style="font-size: 13px; color: #64748b; line-height: 1.5; margin-bottom: 0;">
+        This code expires in <strong>10 minutes</strong>. If you did not attempt to log in, please ignore this email.
+      </p>
+    </div>
+    <div class="footer">&copy; 2026 DevConnect. All rights reserved.</div>
+  </div>
+</body>
+</html>
+      `;
+
+      return await this.dispatchMail({
+        to,
+        subject: `DevConnect Login OTP: ${otp}`,
+        text: `Hello ${fullName || 'there'},\n\nYour DevConnect login verification OTP is: ${otp}\n\nThis code expires in 10 minutes. If you did not attempt to sign in, ignore this email.\n\nBest regards,\nThe DevConnect Team`,
+        html: htmlContent,
+        logContext: 'Login OTP email'
+      });
+    } catch (error) {
+      console.warn(`[EmailService] Failed to send login OTP email to ${to}: ${error.message}`);
+      return { success: false, error: error.message };
+    }
+  }
 }
 
 module.exports = new EmailService();

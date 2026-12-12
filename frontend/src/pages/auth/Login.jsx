@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import './auth.css';
-import { loginUser, getErrorMessage } from './authService.js';
+import { requestLoginOtp, verifyLoginOtp, getErrorMessage } from './authService.js';
 import { validateLoginForm, validateEmail } from './validator.js';
 import { saveToken, saveUser, getAuthData, saveFormDraft, getFormDraft, clearFormDraft } from './storage.js';
 
@@ -14,6 +14,10 @@ export default function Login({ onNavigate, onLoginSuccess, onSuccess, onSwitchT
   const [alert, setAlert] = useState(null); // { type: 'error' | 'success', message: '' }
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [otpStep, setOtpStep] = useState(false);
+  const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
+  const [resending, setResending] = useState(false);
+  const otpRefs = useRef([]);
 
   // Restore draft on mount
   useEffect(() => {
@@ -74,9 +78,41 @@ export default function Login({ onNavigate, onLoginSuccess, onSuccess, onSwitchT
     setLoading(true);
 
     try {
-      const response = await loginUser({
+      await requestLoginOtp({
         email: formData.email.trim(),
         password: formData.password
+      });
+
+      setOtpDigits(['', '', '', '', '', '']);
+      setOtpStep(true);
+      setAlert({ type: 'success', message: `A 6-digit verification OTP was sent to ${formData.email.trim()}.` });
+
+    } catch (err) {
+      const msg = getErrorMessage(err);
+      setAlert({ type: 'error', message: msg });
+      if (err.status === 401) {
+        setErrors((prev) => ({ ...prev, password: 'Invalid credentials' }));
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    setAlert(null);
+
+    const trimmedOtp = otpDigits.join('');
+    if (!/^\d{6}$/.test(trimmedOtp)) {
+      setErrors({ otp: 'Please enter the 6-digit numeric OTP from your email.' });
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await verifyLoginOtp({
+        email: formData.email.trim(),
+        otp: trimmedOtp
       });
 
       const { token, user } = response.data;
@@ -94,15 +130,66 @@ export default function Login({ onNavigate, onLoginSuccess, onSuccess, onSwitchT
           onNavigate('home');
         }
       }, 800);
-
     } catch (err) {
-      const msg = getErrorMessage(err);
-      setAlert({ type: 'error', message: msg });
-      if (err.status === 401) {
-        setErrors((prev) => ({ ...prev, password: 'Invalid credentials' }));
-      }
+      setAlert({ type: 'error', message: getErrorMessage(err) });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleOtpDigitChange = (index, rawValue) => {
+    const digits = rawValue.replace(/\D/g, '');
+    if (errors.otp) setErrors({});
+    setAlert(null);
+
+    if (digits.length > 1) {
+      const next = Array.from({ length: 6 }, (_, i) => digits[i] || '');
+      setOtpDigits(next);
+      otpRefs.current[Math.min(digits.length, 6) - 1]?.focus();
+      return;
+    }
+
+    setOtpDigits((prev) => {
+      const next = [...prev];
+      next[index] = digits;
+      return next;
+    });
+    if (digits && index < 5) {
+      otpRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpKeyDown = (index, e) => {
+    if (e.key === 'Backspace' && !otpDigits[index] && index > 0) {
+      otpRefs.current[index - 1]?.focus();
+    }
+  };
+
+  const handleOtpPaste = (e) => {
+    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    if (!pasted) return;
+    e.preventDefault();
+    setOtpDigits(Array.from({ length: 6 }, (_, i) => pasted[i] || ''));
+    if (errors.otp) setErrors({});
+    setAlert(null);
+    otpRefs.current[Math.min(pasted.length, 6) - 1]?.focus();
+  };
+
+  const handleResendOtp = async () => {
+    setAlert(null);
+    setResending(true);
+    try {
+      await requestLoginOtp({
+        email: formData.email.trim(),
+        password: formData.password
+      });
+      setOtpDigits(['', '', '', '', '', '']);
+      setErrors({});
+      setAlert({ type: 'success', message: `A fresh 6-digit OTP has been sent to ${formData.email.trim()}.` });
+    } catch (err) {
+      setAlert({ type: 'error', message: getErrorMessage(err) });
+    } finally {
+      setResending(false);
     }
   };
 
@@ -175,8 +262,12 @@ export default function Login({ onNavigate, onLoginSuccess, onSuccess, onSwitchT
           <span className="auth-brand-name">DevConnect</span>
         </header>
 
-        <h1 className="auth-title">Welcome back</h1>
-        <p className="auth-subtitle">Sign in to your developer portfolio & recruitment portal</p>
+        <h1 className="auth-title">{otpStep ? 'Verify your email' : 'Welcome back'}</h1>
+        <p className="auth-subtitle">
+          {otpStep
+            ? `Enter the 6-digit OTP sent to ${formData.email.trim()}`
+            : 'Sign in to your developer portfolio & recruitment portal'}
+        </p>
 
         {/* Form-level Alert */}
         {alert && (
@@ -186,6 +277,65 @@ export default function Login({ onNavigate, onLoginSuccess, onSuccess, onSwitchT
           </div>
         )}
 
+        {otpStep ? (
+          <form className="auth-form" onSubmit={handleVerifyOtp} noValidate>
+            <div className="field-group">
+              <label htmlFor="otp-0" className="field-label">6-Digit Email OTP</label>
+              <div className="otp-box-row" onPaste={handleOtpPaste}>
+                {Array.from({ length: 6 }, (_, idx) => (
+                  <input
+                    key={idx}
+                    ref={(el) => { otpRefs.current[idx] = el; }}
+                    id={`otp-${idx}`}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={1}
+                    aria-label={`OTP digit ${idx + 1}`}
+                    className={`otp-digit-input ${errors.otp ? 'is-error' : ''}`}
+                    value={otpDigits[idx]}
+                    onChange={(e) => handleOtpDigitChange(idx, e.target.value)}
+                    onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                    autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                    autoFocus={idx === 0}
+                  />
+                ))}
+              </div>
+              {errors.otp && <span className="field-error">⚠ {errors.otp}</span>}
+            </div>
+
+            <button type="submit" className="btn-submit" disabled={loading}>
+              {loading ? (
+                <>
+                  <span className="btn-spinner"></span>
+                  Verifying OTP...
+                </>
+              ) : (
+                'Verify & Sign In'
+              )}
+            </button>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px', fontSize: '13px' }}>
+              <button
+                type="button"
+                className="forgot-link"
+                style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+                disabled={resending || loading}
+                onClick={handleResendOtp}
+              >
+                {resending ? 'Sending...' : 'Resend OTP'}
+              </button>
+              <button
+                type="button"
+                className="forgot-link"
+                style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+                disabled={loading}
+                onClick={() => { setOtpStep(false); setOtpDigits(['', '', '', '', '', '']); setErrors({}); setAlert(null); }}
+              >
+                &larr; Back to login
+              </button>
+            </div>
+          </form>
+        ) : (
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
           {/* Email Field */}
           <div className="field-group">
@@ -263,6 +413,7 @@ export default function Login({ onNavigate, onLoginSuccess, onSuccess, onSwitchT
             )}
           </button>
         </form>
+        )}
 
         <footer className="auth-footer">
           Don't have an account?{' '}

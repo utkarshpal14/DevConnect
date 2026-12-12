@@ -4,6 +4,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 const express = require('express');
 const app = require('../src/app');
 const User = require('../src/models/User');
+const emailService = require('../src/services/email.service');
 const authenticate = require('../src/middlewares/auth.middleware');
 const authorizeRoles = require('../src/middlewares/role.middleware');
 
@@ -375,5 +376,94 @@ describe('AT-05: Role-Based Access Control (RBAC)', () => {
 
     expect(res.statusCode).toBe(403);
     expect(res.body.success).toBe(false);
+  });
+});
+
+describe('Login Email OTP Verification (/api/v1/auth/login-otp & /verify-otp)', () => {
+  const userCredentials = {
+    fullName: 'OTP Tester',
+    email: 'otp@example.com',
+    password: 'Password123',
+    role: 'student'
+  };
+
+  beforeEach(async () => {
+    await request(app).post('/api/v1/auth/register').send(userCredentials);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('sends a 6-digit OTP email on valid credentials and issues JWT upon verification', async () => {
+    let capturedOtp;
+    jest.spyOn(emailService, 'sendLoginOtpEmail').mockImplementation(async ({ to, otp }) => {
+      expect(to).toBe(userCredentials.email);
+      expect(otp).toMatch(/^\d{6}$/);
+      capturedOtp = otp;
+      return { success: true, simulated: true };
+    });
+
+    const step1 = await request(app)
+      .post('/api/v1/auth/login-otp')
+      .send({ email: userCredentials.email, password: userCredentials.password });
+
+    expect(step1.statusCode).toBe(200);
+    expect(step1.body.data.otpRequired).toBe(true);
+    expect(capturedOtp).toMatch(/^\d{6}$/);
+
+    const step2 = await request(app)
+      .post('/api/v1/auth/verify-otp')
+      .send({ email: userCredentials.email, otp: capturedOtp });
+
+    expect(step2.statusCode).toBe(200);
+    expect(step2.body.data).toHaveProperty('token');
+    expect(step2.body.data.user.email).toBe(userCredentials.email);
+    expect(step2.body.data.user).not.toHaveProperty('loginOtpHash');
+
+    // Reusing the same OTP must fail after verification clears it
+    const reuseRes = await request(app)
+      .post('/api/v1/auth/verify-otp')
+      .send({ email: userCredentials.email, otp: capturedOtp });
+    expect(reuseRes.statusCode).toBe(401);
+  });
+
+  it('rejects wrong OTP, expired OTP, and locks after 5 failed attempts', async () => {
+    let capturedOtp;
+    jest.spyOn(emailService, 'sendLoginOtpEmail').mockImplementation(async ({ otp }) => {
+      capturedOtp = otp;
+      return { success: true, simulated: true };
+    });
+
+    await request(app)
+      .post('/api/v1/auth/login-otp')
+      .send({ email: userCredentials.email, password: userCredentials.password });
+
+    const wrongOtp = capturedOtp === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i += 1) {
+      const badRes = await request(app)
+        .post('/api/v1/auth/verify-otp')
+        .send({ email: userCredentials.email, otp: wrongOtp });
+      expect(badRes.statusCode).toBe(401);
+    }
+
+    const lockedRes = await request(app)
+      .post('/api/v1/auth/verify-otp')
+      .send({ email: userCredentials.email, otp: capturedOtp });
+    expect(lockedRes.statusCode).toBe(429);
+
+    // Request fresh OTP and force expiration
+    await request(app)
+      .post('/api/v1/auth/login-otp')
+      .send({ email: userCredentials.email, password: userCredentials.password });
+    await User.findOneAndUpdate(
+      { email: userCredentials.email },
+      { loginOtpExpiresAt: new Date(Date.now() - 1000) }
+    );
+
+    const expiredRes = await request(app)
+      .post('/api/v1/auth/verify-otp')
+      .send({ email: userCredentials.email, otp: capturedOtp });
+    expect(expiredRes.statusCode).toBe(401);
   });
 });
