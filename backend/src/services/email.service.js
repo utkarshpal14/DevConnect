@@ -264,21 +264,40 @@ class EmailService {
   }
 
   /**
-   * Send a 6-digit login verification OTP email
+   * Send a 6-digit OTP email for login or password reset
    * @param {Object} params
    * @param {string} params.to - Recipient email address
    * @param {string} [params.fullName] - Recipient's full name
    * @param {string} params.otp - 6-digit one-time passcode
+   * @param {'login'|'reset'} [params.purpose='login'] - OTP purpose
    * @returns {Promise<{success: boolean, messageId?: string, error?: string}>}
    */
-  async sendLoginOtpEmail({ to, fullName, otp }) {
+  async sendOtpEmail({ to, fullName, otp, purpose = 'login' }) {
+    const meta = purpose === 'reset'
+      ? {
+          title: 'DevConnect Password Reset Code',
+          subtitle: 'Password Reset Verification',
+          intro: 'use this one-time passcode to reset your account password',
+          subject: `DevConnect Password Reset OTP: ${otp}`,
+          ignoreNote: 'If you did not request a password reset, please ignore this email.',
+          logContext: 'Password reset OTP email'
+        }
+      : {
+          title: 'DevConnect Login Verification Code',
+          subtitle: 'Login Verification Code',
+          intro: 'use this one-time passcode to complete your sign-in',
+          subject: `DevConnect Login OTP: ${otp}`,
+          ignoreNote: 'If you did not attempt to log in, please ignore this email.',
+          logContext: 'Login OTP email'
+        };
+
     try {
       const htmlContent = `
 <!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
-  <title>DevConnect Login Verification Code</title>
+  <title>${meta.title}</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f1f5f9; margin: 0; padding: 24px; color: #1e293b; }
     .container { max-width: 560px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }
@@ -294,15 +313,15 @@ class EmailService {
   <div class="container">
     <div class="header">
       <h1>DevConnect</h1>
-      <p>Login Verification Code</p>
+      <p>${meta.subtitle}</p>
     </div>
     <div class="content">
       <p style="font-size: 15px; color: #334155; margin-top: 0;">
-        Hello <strong>${fullName || 'there'}</strong>, use this one-time passcode to complete your sign-in:
+        Hello <strong>${fullName || 'there'}</strong>, ${meta.intro}:
       </p>
       <div class="otp-box">${otp}</div>
       <p style="font-size: 13px; color: #64748b; line-height: 1.5; margin-bottom: 0;">
-        This code expires in <strong>10 minutes</strong>. If you did not attempt to log in, please ignore this email.
+        This code expires in <strong>10 minutes</strong>. ${meta.ignoreNote}
       </p>
     </div>
     <div class="footer">&copy; 2026 DevConnect. All rights reserved.</div>
@@ -313,15 +332,23 @@ class EmailService {
 
       return await this.dispatchMail({
         to,
-        subject: `DevConnect Login OTP: ${otp}`,
-        text: `Hello ${fullName || 'there'},\n\nYour DevConnect login verification OTP is: ${otp}\n\nThis code expires in 10 minutes. If you did not attempt to sign in, ignore this email.\n\nBest regards,\nThe DevConnect Team`,
+        subject: meta.subject,
+        text: `Hello ${fullName || 'there'},\n\n${meta.intro}: ${otp}\n\nThis code expires in 10 minutes. ${meta.ignoreNote}\n\nBest regards,\nThe DevConnect Team`,
         html: htmlContent,
-        logContext: 'Login OTP email'
+        logContext: meta.logContext
       });
     } catch (error) {
-      console.warn(`[EmailService] Failed to send login OTP email to ${to}: ${error.message}`);
+      console.warn(`[EmailService] Failed to send ${meta.logContext} to ${to}: ${error.message}`);
       return { success: false, error: error.message };
     }
+  }
+
+  async sendLoginOtpEmail(params) {
+    return this.sendOtpEmail({ ...params, purpose: 'login' });
+  }
+
+  async sendPasswordResetOtpEmail(params) {
+    return this.sendOtpEmail({ ...params, purpose: 'reset' });
   }
 }
 

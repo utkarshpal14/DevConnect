@@ -88,8 +88,43 @@ const validateVerifyOtp = [
   handleValidationErrors
 ];
 
+const validateForgotPassword = [
+  body('email')
+    .trim()
+    .notEmpty()
+    .withMessage('Email is required')
+    .isEmail()
+    .withMessage('Please provide a valid email address')
+    .normalizeEmail(),
+  handleValidationErrors
+];
+
+const validateResetPassword = [
+  body('email')
+    .trim()
+    .notEmpty()
+    .withMessage('Email is required')
+    .isEmail()
+    .withMessage('Please provide a valid email address')
+    .normalizeEmail(),
+  body('otp')
+    .trim()
+    .notEmpty()
+    .withMessage('OTP is required')
+    .matches(/^\d{6}$/)
+    .withMessage('OTP must be a 6-digit numeric code'),
+  body('newPassword')
+    .notEmpty()
+    .withMessage('New password is required')
+    .isLength({ min: 6 })
+    .withMessage('New password must be at least 6 characters long'),
+  handleValidationErrors
+];
+
 module.exports = {
   validateRegister,
   validateLogin,
-  validateVerifyOtp
+  validateVerifyOtp,
+  validateForgotPassword,
+  validateResetPassword
 };
