@@ -45,10 +45,10 @@ class AuthService {
   }
 
   /**
-   * Hash an OTP bound to a specific user ID for timing-safe verification
+   * Hash an OTP bound to a specific user ID and purpose ('login' | 'reset')
    */
-  hashOtp(userId, otp) {
-    return crypto.createHash('sha256').update(`${userId}:${otp}`).digest('hex');
+  hashOtp(userId, otp, purpose = 'login') {
+    return crypto.createHash('sha256').update(`${userId}:${purpose}:${otp}`).digest('hex');
   }
 
   /**
@@ -116,15 +116,11 @@ class AuthService {
   }
 
   /**
-   * Step 1 of OTP login: verify credentials and email a 6-digit OTP
-   * @param {Object} loginData
-   * @returns {Promise<{otpRequired: boolean, email: string, expiresInMinutes: number}>}
+   * Generate, persist, and email a 6-digit OTP for login or password reset
    */
-  async requestLoginOtp({ email, password }) {
-    const user = await this.verifyCredentials({ email, password });
-
+  async issueOtp(user, purpose) {
     const otp = String(crypto.randomInt(100000, 1000000));
-    const loginOtpHash = this.hashOtp(user._id, otp);
+    const loginOtpHash = this.hashOtp(user._id, otp, purpose);
     const loginOtpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
     await authRepository.updateUser(user._id, {
@@ -133,11 +129,9 @@ class AuthService {
       loginOtpAttempts: 0
     });
 
-    const mailResult = await emailService.sendLoginOtpEmail({
-      to: user.email,
-      fullName: user.fullName,
-      otp
-    });
+    const mailResult = purpose === 'reset'
+      ? await emailService.sendPasswordResetOtpEmail({ to: user.email, fullName: user.fullName, otp })
+      : await emailService.sendLoginOtpEmail({ to: user.email, fullName: user.fullName, otp });
 
     if (!mailResult.success) {
       await authRepository.updateUser(user._id, {
@@ -149,20 +143,12 @@ class AuthService {
       error.statusCode = 502;
       throw error;
     }
-
-    return {
-      otpRequired: true,
-      email: user.email,
-      expiresInMinutes: 10
-    };
   }
 
   /**
-   * Step 2 of OTP login: verify 6-digit OTP and issue JWT token
-   * @param {Object} params
-   * @returns {Promise<{token: string, user: Object}>}
+   * Verify a purpose-scoped OTP and clear OTP state on success
    */
-  async verifyLoginOtp({ email, otp }) {
+  async verifyAndConsumeOtp({ email, otp, purpose }) {
     const user = await authRepository.findByEmail(email);
     if (!user) {
       const error = new Error('Invalid or expired OTP');
@@ -182,7 +168,7 @@ class AuthService {
         loginOtpExpiresAt: null,
         loginOtpAttempts: 0
       });
-      const error = new Error('OTP has expired or was not requested. Please sign in again.');
+      const error = new Error('OTP has expired or was not requested. Please request a new code.');
       error.statusCode = 401;
       throw error;
     }
@@ -193,12 +179,12 @@ class AuthService {
         loginOtpExpiresAt: null,
         loginOtpAttempts: 0
       });
-      const error = new Error('Too many failed OTP attempts. Please sign in again for a new code.');
+      const error = new Error('Too many failed OTP attempts. Please request a new code.');
       error.statusCode = 429;
       throw error;
     }
 
-    const candidateHash = this.hashOtp(user._id, String(otp).trim());
+    const candidateHash = this.hashOtp(user._id, String(otp).trim(), purpose);
     const isMatch = crypto.timingSafeEqual(
       Buffer.from(candidateHash, 'hex'),
       Buffer.from(user.loginOtpHash, 'hex')
@@ -219,7 +205,65 @@ class AuthService {
       loginOtpAttempts: 0
     });
 
+    return user;
+  }
+
+  /**
+   * Step 1 of OTP login: verify credentials and email a 6-digit OTP
+   * @param {Object} loginData
+   * @returns {Promise<{otpRequired: boolean, email: string, expiresInMinutes: number}>}
+   */
+  async requestLoginOtp({ email, password }) {
+    const user = await this.verifyCredentials({ email, password });
+    await this.issueOtp(user, 'login');
+
+    return {
+      otpRequired: true,
+      email: user.email,
+      expiresInMinutes: 10
+    };
+  }
+
+  /**
+   * Step 2 of OTP login: verify 6-digit OTP and issue JWT token
+   * @param {Object} params
+   * @returns {Promise<{token: string, user: Object}>}
+   */
+  async verifyLoginOtp({ email, otp }) {
+    const user = await this.verifyAndConsumeOtp({ email, otp, purpose: 'login' });
     return this.buildAuthResponse(user);
+  }
+
+  /**
+   * Step 1 of Forgot Password: email a 6-digit reset OTP if account exists
+   * @param {Object} params
+   * @returns {Promise<{resetRequested: boolean, expiresInMinutes: number}>}
+   */
+  async requestPasswordReset({ email }) {
+    const user = await authRepository.findByEmail(email);
+    if (user && user.isActive) {
+      await this.issueOtp(user, 'reset');
+    }
+
+    return {
+      resetRequested: true,
+      expiresInMinutes: 10
+    };
+  }
+
+  /**
+   * Step 2 of Forgot Password: verify reset OTP and update password
+   * @param {Object} params
+   * @returns {Promise<{passwordReset: boolean}>}
+   */
+  async resetPassword({ email, otp, newPassword }) {
+    const user = await this.verifyAndConsumeOtp({ email, otp, purpose: 'reset' });
+    const salt = await bcrypt.genSalt(10);
+    const passwordHash = await bcrypt.hash(newPassword, salt);
+
+    await authRepository.updateUser(user._id, { passwordHash });
+
+    return { passwordReset: true };
   }
 
   /**

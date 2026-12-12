@@ -59,6 +59,34 @@ class AuthController {
   }
 
   /**
+   * Handle Step 1 of Forgot Password (send reset OTP to email)
+   * POST /api/v1/auth/forgot-password
+   */
+  async forgotPassword(req, res, next) {
+    try {
+      const { email } = req.body;
+      const result = await authService.requestPasswordReset({ email });
+      return successResponse(res, 200, 'If an account exists with this email, a reset OTP has been sent.', result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Handle Step 2 of Forgot Password (verify OTP and reset password)
+   * POST /api/v1/auth/reset-password
+   */
+  async resetPassword(req, res, next) {
+    try {
+      const { email, otp, newPassword } = req.body;
+      const result = await authService.resetPassword({ email, otp, newPassword });
+      return successResponse(res, 200, 'Password reset successfully. You can now sign in.', result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Handle get current user profile
    * GET /api/v1/auth/me
    */

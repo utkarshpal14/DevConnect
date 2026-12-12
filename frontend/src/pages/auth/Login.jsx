@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import './auth.css';
-import { requestLoginOtp, verifyLoginOtp, getErrorMessage } from './authService.js';
-import { validateLoginForm, validateEmail } from './validator.js';
+import { requestLoginOtp, verifyLoginOtp, requestPasswordReset, resetPassword, getErrorMessage } from './authService.js';
+import { validateLoginForm, validateEmail, validatePassword, validateConfirmPassword } from './validator.js';
 import { saveToken, saveUser, getAuthData, saveFormDraft, getFormDraft, clearFormDraft } from './storage.js';
 
 export default function Login({ onNavigate, onLoginSuccess, onSuccess, onSwitchToRegister }) {
@@ -14,8 +14,10 @@ export default function Login({ onNavigate, onLoginSuccess, onSuccess, onSwitchT
   const [alert, setAlert] = useState(null); // { type: 'error' | 'success', message: '' }
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [otpStep, setOtpStep] = useState(false);
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'login-otp' | 'forgot-email' | 'forgot-reset'
   const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [resending, setResending] = useState(false);
   const otpRefs = useRef([]);
 
@@ -84,7 +86,7 @@ export default function Login({ onNavigate, onLoginSuccess, onSuccess, onSwitchT
       });
 
       setOtpDigits(['', '', '', '', '', '']);
-      setOtpStep(true);
+      setAuthMode('login-otp');
       setAlert({ type: 'success', message: `A 6-digit verification OTP was sent to ${formData.email.trim()}.` });
 
     } catch (err) {
@@ -179,10 +181,14 @@ export default function Login({ onNavigate, onLoginSuccess, onSuccess, onSwitchT
     setAlert(null);
     setResending(true);
     try {
-      await requestLoginOtp({
-        email: formData.email.trim(),
-        password: formData.password
-      });
+      if (authMode === 'forgot-reset') {
+        await requestPasswordReset({ email: formData.email.trim() });
+      } else {
+        await requestLoginOtp({
+          email: formData.email.trim(),
+          password: formData.password
+        });
+      }
       setOtpDigits(['', '', '', '', '', '']);
       setErrors({});
       setAlert({ type: 'success', message: `A fresh 6-digit OTP has been sent to ${formData.email.trim()}.` });
@@ -192,6 +198,129 @@ export default function Login({ onNavigate, onLoginSuccess, onSuccess, onSwitchT
       setResending(false);
     }
   };
+
+  const handleRequestResetOtp = async (e) => {
+    e.preventDefault();
+    setAlert(null);
+
+    const emailCheck = validateEmail(formData.email);
+    if (!emailCheck.valid) {
+      setErrors({ email: emailCheck.error });
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await requestPasswordReset({ email: formData.email.trim() });
+      setOtpDigits(['', '', '', '', '', '']);
+      setNewPassword('');
+      setConfirmPassword('');
+      setErrors({});
+      setAuthMode('forgot-reset');
+      setAlert({
+        type: 'success',
+        message: `If an account exists for ${formData.email.trim()}, a 6-digit reset OTP has been sent.`
+      });
+    } catch (err) {
+      setAlert({ type: 'error', message: getErrorMessage(err) });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPassword = async (e) => {
+    e.preventDefault();
+    setAlert(null);
+
+    const trimmedOtp = otpDigits.join('');
+    const nextErrors = {};
+    if (!/^\d{6}$/.test(trimmedOtp)) {
+      nextErrors.otp = 'Please enter the 6-digit numeric OTP from your email.';
+    }
+    const pwCheck = validatePassword(newPassword, true);
+    if (!pwCheck.valid) nextErrors.newPassword = pwCheck.error;
+    const confirmCheck = validateConfirmPassword(newPassword, confirmPassword);
+    if (!confirmCheck.valid) nextErrors.confirmPassword = confirmCheck.error;
+
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await resetPassword({
+        email: formData.email.trim(),
+        otp: trimmedOtp,
+        newPassword
+      });
+      setOtpDigits(['', '', '', '', '', '']);
+      setNewPassword('');
+      setConfirmPassword('');
+      setFormData((prev) => ({ ...prev, password: '' }));
+      setErrors({});
+      setAuthMode('login');
+      setAlert({ type: 'success', message: 'Password reset successfully! Sign in with your new password.' });
+    } catch (err) {
+      setAlert({ type: 'error', message: getErrorMessage(err) });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const backToLogin = () => {
+    setAuthMode('login');
+    setOtpDigits(['', '', '', '', '', '']);
+    setNewPassword('');
+    setConfirmPassword('');
+    setErrors({});
+    setAlert(null);
+  };
+
+  const renderOtpBoxes = () => (
+    <div className="field-group">
+      <label htmlFor="otp-0" className="field-label">6-Digit Email OTP</label>
+      <div className="otp-box-row" onPaste={handleOtpPaste}>
+        {Array.from({ length: 6 }, (_, idx) => (
+          <input
+            key={idx}
+            ref={(el) => { otpRefs.current[idx] = el; }}
+            id={`otp-${idx}`}
+            type="text"
+            inputMode="numeric"
+            maxLength={1}
+            aria-label={`OTP digit ${idx + 1}`}
+            className={`otp-digit-input ${errors.otp ? 'is-error' : ''}`}
+            value={otpDigits[idx]}
+            onChange={(e) => handleOtpDigitChange(idx, e.target.value)}
+            onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+            autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+            autoFocus={idx === 0}
+          />
+        ))}
+      </div>
+      {errors.otp && <span className="field-error">⚠ {errors.otp}</span>}
+    </div>
+  );
+
+  const headerText = {
+    'login': {
+      title: 'Welcome back',
+      subtitle: 'Sign in to your developer portfolio & recruitment portal'
+    },
+    'login-otp': {
+      title: 'Verify your email',
+      subtitle: `Enter the 6-digit OTP sent to ${formData.email.trim()}`
+    },
+    'forgot-email': {
+      title: 'Reset password',
+      subtitle: 'Enter your registered email to receive a 6-digit verification OTP'
+    },
+    'forgot-reset': {
+      title: 'Set new password',
+      subtitle: `Enter the 6-digit OTP sent to ${formData.email.trim()} and your new password`
+    }
+  }[authMode];
 
   return (
     <div className="auth-page auth-3d-scene">
@@ -262,12 +391,8 @@ export default function Login({ onNavigate, onLoginSuccess, onSuccess, onSwitchT
           <span className="auth-brand-name">DevConnect</span>
         </header>
 
-        <h1 className="auth-title">{otpStep ? 'Verify your email' : 'Welcome back'}</h1>
-        <p className="auth-subtitle">
-          {otpStep
-            ? `Enter the 6-digit OTP sent to ${formData.email.trim()}`
-            : 'Sign in to your developer portfolio & recruitment portal'}
-        </p>
+        <h1 className="auth-title">{headerText.title}</h1>
+        <p className="auth-subtitle">{headerText.subtitle}</p>
 
         {/* Form-level Alert */}
         {alert && (
@@ -277,31 +402,9 @@ export default function Login({ onNavigate, onLoginSuccess, onSuccess, onSwitchT
           </div>
         )}
 
-        {otpStep ? (
+        {authMode === 'login-otp' ? (
           <form className="auth-form" onSubmit={handleVerifyOtp} noValidate>
-            <div className="field-group">
-              <label htmlFor="otp-0" className="field-label">6-Digit Email OTP</label>
-              <div className="otp-box-row" onPaste={handleOtpPaste}>
-                {Array.from({ length: 6 }, (_, idx) => (
-                  <input
-                    key={idx}
-                    ref={(el) => { otpRefs.current[idx] = el; }}
-                    id={`otp-${idx}`}
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={1}
-                    aria-label={`OTP digit ${idx + 1}`}
-                    className={`otp-digit-input ${errors.otp ? 'is-error' : ''}`}
-                    value={otpDigits[idx]}
-                    onChange={(e) => handleOtpDigitChange(idx, e.target.value)}
-                    onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                    autoComplete={idx === 0 ? 'one-time-code' : 'off'}
-                    autoFocus={idx === 0}
-                  />
-                ))}
-              </div>
-              {errors.otp && <span className="field-error">⚠ {errors.otp}</span>}
-            </div>
+            {renderOtpBoxes()}
 
             <button type="submit" className="btn-submit" disabled={loading}>
               {loading ? (
@@ -329,7 +432,140 @@ export default function Login({ onNavigate, onLoginSuccess, onSuccess, onSwitchT
                 className="forgot-link"
                 style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
                 disabled={loading}
-                onClick={() => { setOtpStep(false); setOtpDigits(['', '', '', '', '', '']); setErrors({}); setAlert(null); }}
+                onClick={backToLogin}
+              >
+                &larr; Back to login
+              </button>
+            </div>
+          </form>
+        ) : authMode === 'forgot-email' ? (
+          <form className="auth-form" onSubmit={handleRequestResetOtp} noValidate>
+            <div className="field-group">
+              <label htmlFor="reset-email" className="field-label">Registered Email Address</label>
+              <div className="input-wrapper">
+                <span className="input-icon">✉</span>
+                <input
+                  type="email"
+                  id="reset-email"
+                  name="email"
+                  className={`field-input ${errors.email ? 'is-error' : ''}`}
+                  placeholder="name@example.com"
+                  value={formData.email}
+                  onChange={handleChange}
+                  autoComplete="email"
+                  autoFocus
+                  required
+                />
+              </div>
+              {errors.email && <span className="field-error">⚠ {errors.email}</span>}
+            </div>
+
+            <button type="submit" className="btn-submit" disabled={loading}>
+              {loading ? (
+                <>
+                  <span className="btn-spinner"></span>
+                  Sending OTP...
+                </>
+              ) : (
+                'Send Reset OTP'
+              )}
+            </button>
+
+            <div style={{ textAlign: 'right', marginTop: '12px', fontSize: '13px' }}>
+              <button
+                type="button"
+                className="forgot-link"
+                style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+                disabled={loading}
+                onClick={backToLogin}
+              >
+                &larr; Back to login
+              </button>
+            </div>
+          </form>
+        ) : authMode === 'forgot-reset' ? (
+          <form className="auth-form" onSubmit={handleResetPassword} noValidate>
+            {renderOtpBoxes()}
+
+            <div className="field-group">
+              <label htmlFor="newPassword" className="field-label">New Password</label>
+              <div className="input-wrapper">
+                <span className="input-icon">🔒</span>
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  id="newPassword"
+                  className={`field-input ${errors.newPassword ? 'is-error' : ''}`}
+                  placeholder="Min 8 chars, upper, lower & number"
+                  value={newPassword}
+                  onChange={(e) => {
+                    setNewPassword(e.target.value);
+                    if (errors.newPassword) setErrors((prev) => ({ ...prev, newPassword: '' }));
+                    setAlert(null);
+                  }}
+                  autoComplete="new-password"
+                  required
+                />
+                <button
+                  type="button"
+                  className="toggle-password"
+                  aria-label="Toggle password visibility"
+                  onClick={() => setShowPassword(!showPassword)}
+                >
+                  {showPassword ? '🙈' : '👁'}
+                </button>
+              </div>
+              {errors.newPassword && <span className="field-error">⚠ {errors.newPassword}</span>}
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="confirmPassword" className="field-label">Confirm New Password</label>
+              <div className="input-wrapper">
+                <span className="input-icon">🔒</span>
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  id="confirmPassword"
+                  className={`field-input ${errors.confirmPassword ? 'is-error' : ''}`}
+                  placeholder="Re-enter new password"
+                  value={confirmPassword}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    if (errors.confirmPassword) setErrors((prev) => ({ ...prev, confirmPassword: '' }));
+                    setAlert(null);
+                  }}
+                  autoComplete="new-password"
+                  required
+                />
+              </div>
+              {errors.confirmPassword && <span className="field-error">⚠ {errors.confirmPassword}</span>}
+            </div>
+
+            <button type="submit" className="btn-submit" disabled={loading}>
+              {loading ? (
+                <>
+                  <span className="btn-spinner"></span>
+                  Resetting Password...
+                </>
+              ) : (
+                'Reset Password'
+              )}
+            </button>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px', fontSize: '13px' }}>
+              <button
+                type="button"
+                className="forgot-link"
+                style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+                disabled={resending || loading}
+                onClick={handleResendOtp}
+              >
+                {resending ? 'Sending...' : 'Resend OTP'}
+              </button>
+              <button
+                type="button"
+                className="forgot-link"
+                style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+                disabled={loading}
+                onClick={backToLogin}
               >
                 &larr; Back to login
               </button>
@@ -362,7 +598,18 @@ export default function Login({ onNavigate, onLoginSuccess, onSuccess, onSwitchT
           <div className="field-group">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <label htmlFor="password" className="field-label">Password</label>
-              <a href="#" className="forgot-link" tabIndex="-1" onClick={(e) => e.preventDefault()}>Forgot password?</a>
+              <a
+                href="#forgot-password"
+                className="forgot-link"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setErrors({});
+                  setAlert(null);
+                  setAuthMode('forgot-email');
+                }}
+              >
+                Forgot password?
+              </a>
             </div>
             <div className="input-wrapper">
               <span className="input-icon">🔒</span>
