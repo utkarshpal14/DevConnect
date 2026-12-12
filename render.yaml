@@ -59,3 +59,5 @@ services:
         sync: false
       - key: EMAIL_FROM
         sync: false
+      - key: EMAIL_WEBHOOK_URL
+        sync: false

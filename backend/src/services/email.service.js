@@ -42,6 +42,55 @@ class EmailService {
   }
 
   /**
+   * Dispatch an email via Google Apps Script HTTPS webhook (preferred for Render)
+   * or fall back to Nodemailer SMTP (used locally).
+   */
+  async sendViaWebhook({ to, subject, text, html }) {
+    const response = await fetch(config.emailWebhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to, subject, text, html, name: 'DevConnect' }),
+      signal: AbortSignal.timeout(10000)
+    });
+
+    const contentType = response.headers.get('content-type') || '';
+    if (!response.ok || contentType.includes('text/html')) {
+      throw new Error('Apps Script webhook returned HTML/error — verify deployment access is set to "Anyone"');
+    }
+
+    const result = await response.json();
+    if (result && result.success === false) {
+      throw new Error(result.error || 'Apps Script webhook failed');
+    }
+    return { success: true, messageId: result?.messageId || 'apps-script-webhook' };
+  }
+
+  /**
+   * Unified email transport helper (HTTPS webhook first, then SMTP fallback)
+   */
+  async dispatchMail({ to, subject, text, html, logContext }) {
+    if (config.nodeEnv === 'test') {
+      return { success: true, simulated: true };
+    }
+
+    if (config.emailWebhookUrl) {
+      const result = await this.sendViaWebhook({ to, subject, text, html });
+      console.log(`[EmailService] ${logContext} sent via HTTPS webhook to ${to}.`);
+      return result;
+    }
+
+    const transporter = this.getTransporter();
+    if (!transporter) {
+      console.log(`[EmailService] Simulated ${logContext} to ${to} (credentials not configured)`);
+      return { success: true, simulated: true };
+    }
+
+    const info = await transporter.sendMail({ from: config.emailFrom, to, subject, text, html });
+    console.log(`[EmailService] ${logContext} successfully sent to ${to}. MessageId: ${info.messageId}`);
+    return { success: true, messageId: info.messageId };
+  }
+
+  /**
    * Send a welcome email with credentials upon successful user registration
    * @param {Object} params
    * @param {string} params.to - Recipient email address
@@ -52,8 +101,6 @@ class EmailService {
    */
   async sendWelcomeEmail({ to, fullName, role, password }) {
     try {
-      const transporter = this.getTransporter();
-
       const loginUrl = `${config.frontendUrl}/#login`;
       const roleLabel = role === 'recruiter' ? 'Recruiter' : 'Student Developer';
 
@@ -127,24 +174,13 @@ class EmailService {
 </html>
       `;
 
-      if (!transporter) {
-        if (config.nodeEnv !== 'test') {
-          console.log(`[EmailService] Simulated Welcome Email to ${to} (credentials not sent via network because SMTP is not configured)`);
-        }
-        return { success: true, simulated: true };
-      }
-
-      const mailOptions = {
-        from: config.emailFrom,
+      return await this.dispatchMail({
         to,
         subject: `Welcome to DevConnect — Your Account Credentials (${roleLabel})`,
         text: `Hello ${fullName},\n\nWelcome to DevConnect! Your account has been created successfully.\n\nYour Credentials:\nEmail: ${to}\nPassword: ${password}\nRole: ${roleLabel}\n\nLogin at: ${loginUrl}\n\nBest regards,\nThe DevConnect Team`,
-        html: htmlContent
-      };
-
-      const info = await transporter.sendMail(mailOptions);
-      console.log(`[EmailService] Welcome email successfully sent to ${to}. MessageId: ${info.messageId}`);
-      return { success: true, messageId: info.messageId };
+        html: htmlContent,
+        logContext: 'Welcome email'
+      });
     } catch (error) {
       console.warn(`[EmailService] Failed to send welcome email to ${to}: ${error.message}`);
       return { success: false, error: error.message };
@@ -163,15 +199,7 @@ class EmailService {
    */
   async sendNotificationEmail({ to, fullName, title, message, linkUrl }) {
     try {
-      const transporter = this.getTransporter();
       const actionUrl = linkUrl || config.frontendUrl;
-
-      if (!transporter) {
-        if (config.nodeEnv !== 'test') {
-          console.log(`[EmailService] Simulated Notification Email to ${to}: "${title}"`);
-        }
-        return { success: true, simulated: true };
-      }
 
       const htmlContent = `
 <!DOCTYPE html>
@@ -222,17 +250,13 @@ class EmailService {
 </html>
       `;
 
-      const mailOptions = {
-        from: config.emailFrom,
+      return await this.dispatchMail({
         to,
         subject: `[DevConnect] ${title}`,
         text: `Hello ${fullName || 'there'},\n\n${title}\n\n${message}\n\nView update in DevConnect: ${actionUrl}\n\nBest regards,\nThe DevConnect Team`,
-        html: htmlContent
-      };
-
-      const info = await transporter.sendMail(mailOptions);
-      console.log(`[EmailService] Notification email sent to ${to} (${title}). MessageId: ${info.messageId}`);
-      return { success: true, messageId: info.messageId };
+        html: htmlContent,
+        logContext: `Notification email (${title})`
+      });
     } catch (error) {
       console.warn(`[EmailService] Failed to send notification email to ${to}: ${error.message}`);
       return { success: false, error: error.message };
