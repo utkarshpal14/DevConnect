@@ -98,6 +98,11 @@ const educationSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const codingProfileSchema = new mongoose.Schema({
+  username: String, stats: mongoose.Schema.Types.Mixed, status: String,
+  lastSyncedAt: Date, lastAttemptAt: Date
+}, { _id: false });
+
 const studentProfileSchema = new mongoose.Schema(
   {
     userId: {
@@ -107,6 +112,7 @@ const studentProfileSchema = new mongoose.Schema(
       unique: true,
       index: true
     },
+    codingProfiles: { leetcode: codingProfileSchema, codeforces: codingProfileSchema, github: codingProfileSchema },
     headline: {
       type: String,
       trim: true,

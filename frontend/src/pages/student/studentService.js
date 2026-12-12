@@ -70,3 +70,8 @@ export const uploadResume = (file) => {
   formData.append('resume', file);
   return request('/students/resume', { method: 'POST', body: formData });
 };
+export const getCodingProfiles = () => request('/students/coding-profiles');
+
+export const saveCodingProfiles = (profiles) => request('/students/coding-profiles', { method: 'PUT', body: JSON.stringify(profiles) });
+
+export const syncCodingProfiles = () => request('/students/coding-profiles/sync', { method: 'POST' });

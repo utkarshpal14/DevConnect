@@ -1,13 +1,13 @@
-const http = require('http');
-const app = require('./app');
-const connectDB = require('./config/db');
-const config = require('./config/env');
-const { initSocketIO } = require('./sockets/socket.server');
+  const http = require('http');
+  const app = require('./app');
+  const connectDB = require('./config/db');
+  const config = require('./config/env');
+  const { initSocketIO } = require('./sockets/socket.server');
 
 const startServer = async () => {
   try {
     await connectDB();
-
+    const codingTimer = require('./services/codingProfiles.service').startScheduler();
     // Create HTTP server and attach Socket.IO for WebSocket support
     const httpServer = http.createServer(app);
     initSocketIO(httpServer);
@@ -18,6 +18,7 @@ const startServer = async () => {
     });
 
     const shutdown = () => {
+      clearInterval(codingTimer);
       console.log('[DevConnect API] Gracefully shutting down...');
       httpServer.close(() => {
         console.log('[DevConnect API] HTTP server closed.');

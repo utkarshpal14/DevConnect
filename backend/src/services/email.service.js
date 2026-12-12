@@ -42,6 +42,55 @@ class EmailService {
   }
 
   /**
+   * Dispatch an email via Google Apps Script HTTPS webhook (preferred for Render)
+   * or fall back to Nodemailer SMTP (used locally).
+   */
+  async sendViaWebhook({ to, subject, text, html }) {
+    const response = await fetch(config.emailWebhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to, subject, text, html, name: 'DevConnect' }),
+      signal: AbortSignal.timeout(10000)
+    });
+
+    const contentType = response.headers.get('content-type') || '';
+    if (!response.ok || contentType.includes('text/html')) {
+      throw new Error('Apps Script webhook returned HTML/error — verify deployment access is set to "Anyone"');
+    }
+
+    const result = await response.json();
+    if (result && result.success === false) {
+      throw new Error(result.error || 'Apps Script webhook failed');
+    }
+    return { success: true, messageId: result?.messageId || 'apps-script-webhook' };
+  }
+
+  /**
+   * Unified email transport helper (HTTPS webhook first, then SMTP fallback)
+   */
+  async dispatchMail({ to, subject, text, html, logContext }) {
+    if (config.nodeEnv === 'test') {
+      return { success: true, simulated: true };
+    }
+
+    if (config.emailWebhookUrl) {
+      const result = await this.sendViaWebhook({ to, subject, text, html });
+      console.log(`[EmailService] ${logContext} sent via HTTPS webhook to ${to}.`);
+      return result;
+    }
+
+    const transporter = this.getTransporter();
+    if (!transporter) {
+      console.log(`[EmailService] Simulated ${logContext} to ${to} (credentials not configured)`);
+      return { success: true, simulated: true };
+    }
+
+    const info = await transporter.sendMail({ from: config.emailFrom, to, subject, text, html });
+    console.log(`[EmailService] ${logContext} successfully sent to ${to}. MessageId: ${info.messageId}`);
+    return { success: true, messageId: info.messageId };
+  }
+
+  /**
    * Send a welcome email with credentials upon successful user registration
    * @param {Object} params
    * @param {string} params.to - Recipient email address
@@ -52,8 +101,6 @@ class EmailService {
    */
   async sendWelcomeEmail({ to, fullName, role, password }) {
     try {
-      const transporter = this.getTransporter();
-
       const loginUrl = `${config.frontendUrl}/#login`;
       const roleLabel = role === 'recruiter' ? 'Recruiter' : 'Student Developer';
 
@@ -127,24 +174,13 @@ class EmailService {
 </html>
       `;
 
-      if (!transporter) {
-        if (config.nodeEnv !== 'test') {
-          console.log(`[EmailService] Simulated Welcome Email to ${to} (credentials not sent via network because SMTP is not configured)`);
-        }
-        return { success: true, simulated: true };
-      }
-
-      const mailOptions = {
-        from: config.emailFrom,
+      return await this.dispatchMail({
         to,
         subject: `Welcome to DevConnect — Your Account Credentials (${roleLabel})`,
         text: `Hello ${fullName},\n\nWelcome to DevConnect! Your account has been created successfully.\n\nYour Credentials:\nEmail: ${to}\nPassword: ${password}\nRole: ${roleLabel}\n\nLogin at: ${loginUrl}\n\nBest regards,\nThe DevConnect Team`,
-        html: htmlContent
-      };
-
-      const info = await transporter.sendMail(mailOptions);
-      console.log(`[EmailService] Welcome email successfully sent to ${to}. MessageId: ${info.messageId}`);
-      return { success: true, messageId: info.messageId };
+        html: htmlContent,
+        logContext: 'Welcome email'
+      });
     } catch (error) {
       console.warn(`[EmailService] Failed to send welcome email to ${to}: ${error.message}`);
       return { success: false, error: error.message };
@@ -163,15 +199,7 @@ class EmailService {
    */
   async sendNotificationEmail({ to, fullName, title, message, linkUrl }) {
     try {
-      const transporter = this.getTransporter();
       const actionUrl = linkUrl || config.frontendUrl;
-
-      if (!transporter) {
-        if (config.nodeEnv !== 'test') {
-          console.log(`[EmailService] Simulated Notification Email to ${to}: "${title}"`);
-        }
-        return { success: true, simulated: true };
-      }
 
       const htmlContent = `
 <!DOCTYPE html>
@@ -222,19 +250,76 @@ class EmailService {
 </html>
       `;
 
-      const mailOptions = {
-        from: config.emailFrom,
+      return await this.dispatchMail({
         to,
         subject: `[DevConnect] ${title}`,
         text: `Hello ${fullName || 'there'},\n\n${title}\n\n${message}\n\nView update in DevConnect: ${actionUrl}\n\nBest regards,\nThe DevConnect Team`,
-        html: htmlContent
-      };
-
-      const info = await transporter.sendMail(mailOptions);
-      console.log(`[EmailService] Notification email sent to ${to} (${title}). MessageId: ${info.messageId}`);
-      return { success: true, messageId: info.messageId };
+        html: htmlContent,
+        logContext: `Notification email (${title})`
+      });
     } catch (error) {
       console.warn(`[EmailService] Failed to send notification email to ${to}: ${error.message}`);
+      return { success: false, error: error.message };
+    }
+  }
+
+  /**
+   * Send a 6-digit login verification OTP email
+   * @param {Object} params
+   * @param {string} params.to - Recipient email address
+   * @param {string} [params.fullName] - Recipient's full name
+   * @param {string} params.otp - 6-digit one-time passcode
+   * @returns {Promise<{success: boolean, messageId?: string, error?: string}>}
+   */
+  async sendLoginOtpEmail({ to, fullName, otp }) {
+    try {
+      const htmlContent = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>DevConnect Login Verification Code</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f1f5f9; margin: 0; padding: 24px; color: #1e293b; }
+    .container { max-width: 560px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }
+    .header { background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); padding: 28px 24px; text-align: center; color: #ffffff; }
+    .header h1 { margin: 0; font-size: 22px; font-weight: 800; }
+    .header p { margin: 6px 0 0; color: #94a3b8; font-size: 13px; }
+    .content { padding: 32px 28px; text-align: center; }
+    .otp-box { display: inline-block; margin: 20px 0; padding: 16px 32px; background: #f8fafc; border: 2px dashed #0d9488; border-radius: 10px; font-family: monospace; font-size: 32px; font-weight: 800; letter-spacing: 8px; color: #0f172a; }
+    .footer { padding: 18px 24px; background: #f8fafc; border-top: 1px solid #e2e8f0; text-align: center; font-size: 12px; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>DevConnect</h1>
+      <p>Login Verification Code</p>
+    </div>
+    <div class="content">
+      <p style="font-size: 15px; color: #334155; margin-top: 0;">
+        Hello <strong>${fullName || 'there'}</strong>, use this one-time passcode to complete your sign-in:
+      </p>
+      <div class="otp-box">${otp}</div>
+      <p style="font-size: 13px; color: #64748b; line-height: 1.5; margin-bottom: 0;">
+        This code expires in <strong>10 minutes</strong>. If you did not attempt to log in, please ignore this email.
+      </p>
+    </div>
+    <div class="footer">&copy; 2026 DevConnect. All rights reserved.</div>
+  </div>
+</body>
+</html>
+      `;
+
+      return await this.dispatchMail({
+        to,
+        subject: `DevConnect Login OTP: ${otp}`,
+        text: `Hello ${fullName || 'there'},\n\nYour DevConnect login verification OTP is: ${otp}\n\nThis code expires in 10 minutes. If you did not attempt to sign in, ignore this email.\n\nBest regards,\nThe DevConnect Team`,
+        html: htmlContent,
+        logContext: 'Login OTP email'
+      });
+    } catch (error) {
+      console.warn(`[EmailService] Failed to send login OTP email to ${to}: ${error.message}`);
       return { success: false, error: error.message };
     }
   }
