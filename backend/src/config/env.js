@@ -22,6 +22,7 @@ const config = {
   smtpUser: process.env.SMTP_USER || '',
   smtpPass: process.env.SMTP_PASS || '',
   emailFrom: process.env.EMAIL_FROM || 'DevConnect <utkarshpal265@gmail.com>',
+  emailWebhookUrl: process.env.EMAIL_WEBHOOK_URL || '',
   frontendUrl: process.env.FRONTEND_URL || (isProd
     ? 'https://dev-connect-eight-psi.vercel.app'
     : 'http://localhost:5173')
