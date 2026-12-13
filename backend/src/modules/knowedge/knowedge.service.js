@@ -8,6 +8,7 @@ const Job = require('../../models/Job');
 const RecruiterProfile = require('../../models/RecruiterProfile');
 const StudentProfile = require('../../models/StudentProfile');
 const { analyzePitch } = require('../../services/pitchAnalysis.service');
+const { getGlobalMcqBank } = require('../../constants/knowedgeMcqBank');
 
 const SECTION_META = {
   video_pitch: { title: '60s Video Pitch & AI Sentiment' },
@@ -41,7 +42,44 @@ const drawRandomQuestions = (pool = [], count = 1) => {
   }));
 };
 
+const buildAssignedSections = (cfg = {}) => {
+  if (Array.isArray(cfg.sections) && cfg.sections.some((s) => s.enabled)) {
+    return cfg.sections
+      .filter((s) => s.enabled)
+      .map((s) => ({
+        key: s.key,
+        title: s.title || SECTION_META[s.key]?.title || s.key,
+        allowRetake: Boolean(s.allowRetake),
+        sectionScore: null,
+        questions: drawRandomQuestions(s.questionPool, s.questionsToShow)
+      }));
+  }
+  const keys = Array.isArray(cfg.enabledSections) && cfg.enabledSections.length > 0
+    ? cfg.enabledSections
+    : ['video_pitch'];
+  return keys.map((key) => ({
+    key,
+    title: SECTION_META[key]?.title || key,
+    allowRetake: false,
+    sectionScore: null,
+    questions: []
+  }));
+};
+
+const isSectionSubmitted = (sec) => (
+  typeof sec?.sectionScore === 'number' ||
+  (sec?.questions || []).some(
+    (q) =>
+      (q.selectedOptionIndex !== null && q.selectedOptionIndex !== undefined) ||
+      Boolean(q.studentAnswerText && q.studentAnswerText.trim())
+  )
+);
+
 class KnowEdgeService {
+  getMcqBank({ category = '' } = {}) {
+    return getGlobalMcqBank(category);
+  }
+
   async getRecruiterProfileId(userId) {
     const profile = await RecruiterProfile.findOne({ userId }).select('_id companyName');
     if (!profile) throw httpError('Recruiter profile not found', 404);
@@ -141,6 +179,19 @@ class KnowEdgeService {
       { new: true, runValidators: true }
     );
     if (!job) throw httpError('Job not found', 404);
+
+    // Sync unsubmitted 'Invited' sessions so invited students get updated sections, MCQs, and deadline
+    const unsubmitted = await KnowEdgeSession.find({ jobId, recruiterId, status: 'Invited' });
+    for (const sess of unsubmitted) {
+      if (sess.submittedAt || sess.videoPitch?.url) continue;
+      const assigned = buildAssignedSections(job.knowEdgeConfig || {});
+      sess.sections = assigned.map((s) => s.key);
+      sess.assignedSections = assigned;
+      sess.deadline = job.knowEdgeConfig?.deadline || null;
+      sess.scheduledAt = job.knowEdgeConfig?.deadline || null;
+      await sess.save();
+    }
+
     return job.knowEdgeConfig;
   }
 
@@ -159,29 +210,7 @@ class KnowEdgeService {
     if (existing) return existing;
 
     const cfg = application.jobId.knowEdgeConfig || {};
-    let assignedSections = [];
-
-    if (Array.isArray(cfg.sections) && cfg.sections.some((s) => s.enabled)) {
-      assignedSections = cfg.sections
-        .filter((s) => s.enabled)
-        .map((s) => ({
-          key: s.key,
-          title: s.title || SECTION_META[s.key]?.title || s.key,
-          allowRetake: Boolean(s.allowRetake),
-          sectionScore: null,
-          questions: drawRandomQuestions(s.questionPool, s.questionsToShow)
-        }));
-    } else {
-      const keys = Array.isArray(cfg.enabledSections) && cfg.enabledSections.length > 0
-        ? cfg.enabledSections
-        : ['video_pitch'];
-      assignedSections = keys.map((key) => ({
-        key,
-        title: SECTION_META[key]?.title || key,
-        sectionScore: null,
-        questions: []
-      }));
-    }
+    const assignedSections = buildAssignedSections(cfg);
 
     const roomCode = `KE-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     const session = await KnowEdgeSession.create({
@@ -317,7 +346,7 @@ class KnowEdgeService {
 
   sanitizeStudentSession(sessionDoc) {
     const obj = sessionDoc.toObject ? sessionDoc.toObject() : { ...sessionDoc };
-    if (obj.status === 'Invited' || obj.status === 'In Progress') {
+    if (obj.status !== 'Evaluated') {
       obj.assignedSections = (obj.assignedSections || []).map((sec) => ({
         ...sec,
         questions: (sec.questions || []).map(({ correctOptionIndex, ...rest }) => rest)
@@ -345,10 +374,42 @@ class KnowEdgeService {
 
     this.assertBeforeDeadline(session);
 
+    if (session.status === 'Evaluated') {
+      throw httpError('This KnowEdge exam has already been evaluated by the recruiter.', 403);
+    }
+
+    const previouslySubmittedNonVideo = Boolean(session.sessionPayload?.submittedAt);
+    const nonVideoSections = (session.assignedSections || []).filter((s) => s.key !== 'video_pitch');
+    const isSecLocked = (sec) => !sec.allowRetake && (previouslySubmittedNonVideo || isSectionSubmitted(sec));
+    const hasEditableNonVideo = nonVideoSections.some((sec) => !isSecLocked(sec));
+
+    if (previouslySubmittedNonVideo && !hasEditableNonVideo) {
+      throw httpError('Single attempt only: This KnowEdge exam has already been submitted and retakes are disabled.', 403);
+    }
+
     if (sectionAnswers && typeof sectionAnswers === 'object' && Array.isArray(session.assignedSections)) {
       session.assignedSections.forEach((sec) => {
+        if (sec.key === 'video_pitch') return;
         const answers = sectionAnswers[sec.key];
         if (!Array.isArray(answers) || sec.questions.length === 0) return;
+
+        if (isSecLocked(sec)) {
+          const modified = sec.questions.some((q, idx) => {
+            const match = answers.find((a) => (a.questionId && String(a.questionId) === String(q.questionId || q._id)) || a.index === idx) || answers[idx];
+            if (!match) return false;
+            const incomingOpt = (match.selectedOptionIndex !== undefined && match.selectedOptionIndex !== null && match.selectedOptionIndex !== '')
+              ? Number(match.selectedOptionIndex)
+              : null;
+            const existingOpt = q.selectedOptionIndex ?? null;
+            const incomingText = typeof match.studentAnswerText === 'string' ? match.studentAnswerText.trim() : '';
+            const existingText = (q.studentAnswerText || '').trim();
+            return incomingOpt !== existingOpt || incomingText !== existingText;
+          });
+          if (modified) {
+            throw httpError(`Retake is not allowed for ${sec.title || sec.key}.`, 403);
+          }
+          return;
+        }
 
         let mcqCorrect = 0;
         let mcqTotal = 0;
@@ -377,6 +438,7 @@ class KnowEdgeService {
       ...(session.sessionPayload || {}),
       ...(responsePayload && typeof responsePayload === 'object' ? responsePayload : {}),
       notes: String(notes || '').trim(),
+      submittedAt: session.sessionPayload?.submittedAt || new Date().toISOString(),
       lastUpdatedAt: new Date().toISOString()
     };
 
@@ -391,7 +453,7 @@ class KnowEdgeService {
     session.submittedAt = new Date();
     await session.save();
 
-    return session;
+    return this.sanitizeStudentSession(session);
   }
 
   async uploadSessionVideoPitch(userId, sessionId, file, { transcript = '', durationSeconds = 0, audioMetrics = null } = {}) {
@@ -453,7 +515,7 @@ class KnowEdgeService {
     session.submittedAt = new Date();
     await session.save();
 
-    return session;
+    return this.sanitizeStudentSession(session);
   }
 
   async deleteSessionVideoPitch(userId, sessionId) {
@@ -483,7 +545,7 @@ class KnowEdgeService {
     }
     await session.save();
 
-    return session;
+    return this.sanitizeStudentSession(session);
   }
 }
 

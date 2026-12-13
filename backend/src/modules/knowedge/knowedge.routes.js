@@ -19,6 +19,8 @@ const validate = (checks) => [
 router.use(authenticate);
 
 // Recruiter endpoints
+router.get('/mcq-bank', authorizeRoles('recruiter'), (req, res, next) => knowEdgeController.getMcqBank(req, res, next));
+
 router.put('/job/:jobId/config', authorizeRoles('recruiter'), validate([
   body().custom((val) => {
     if (!Array.isArray(val.sections) && !Array.isArray(val.enabledSections)) {

@@ -405,4 +405,165 @@ describe('KnowEdge Evaluation Platform (/api/v1/knowedge)', () => {
     expect(shortIntro.communicationScore).toBeLessThan(strongPitch.communicationScore - 15);
     expect(negatedPitch.confidenceScore).toBeLessThan(shortIntro.confidenceScore);
   });
+
+  it('provides global MCQ bank to recruiters across all companies and mixes with custom MCQs', async () => {
+    const recruiterToken = await registerAndLogin('ke.bank@example.com', 'recruiter');
+    await request(app)
+      .post('/api/v1/recruiters/profile')
+      .set('Authorization', `Bearer ${recruiterToken}`)
+      .send({ companyName: 'GlobalBank Co' });
+
+    const studentToken = await registerAndLogin('ke.bankstudent@example.com', 'student');
+
+    // Students cannot read the recruiter MCQ answer bank
+    const studentDenied = await request(app)
+      .get('/api/v1/knowedge/mcq-bank')
+      .set('Authorization', `Bearer ${studentToken}`);
+    expect(studentDenied.statusCode).toBe(403);
+
+    // Recruiter fetches full bank & category-filtered bank
+    const bankRes = await request(app)
+      .get('/api/v1/knowedge/mcq-bank')
+      .set('Authorization', `Bearer ${recruiterToken}`);
+    expect(bankRes.statusCode).toBe(200);
+    expect(bankRes.body.data.categories.length).toBeGreaterThanOrEqual(5);
+    expect(bankRes.body.data.questions.length).toBeGreaterThanOrEqual(25);
+
+    const reactBankRes = await request(app)
+      .get('/api/v1/knowedge/mcq-bank?category=React')
+      .set('Authorization', `Bearer ${recruiterToken}`);
+    expect(reactBankRes.statusCode).toBe(200);
+    expect(reactBankRes.body.data.questions.every((q) => q.category === 'React')).toBe(true);
+
+    // Mix selected global MCQ + custom company MCQ into a job pool
+    const jobRes = await request(app)
+      .post('/api/v1/jobs')
+      .set('Authorization', `Bearer ${recruiterToken}`)
+      .send({
+        title: 'Frontend Engineer',
+        description: 'React UI',
+        requiredSkills: ['React'],
+        location: 'Remote',
+        employmentType: 'Full-Time'
+      });
+
+    const picked = reactBankRes.body.data.questions[0];
+    const cfgRes = await request(app)
+      .put(`/api/v1/knowedge/job/${jobRes.body.data._id}/config`)
+      .set('Authorization', `Bearer ${recruiterToken}`)
+      .send({
+        sections: [
+          {
+            key: 'technical_quiz',
+            enabled: true,
+            questionsToShow: 2,
+            questionPool: [
+              { prompt: picked.prompt, options: picked.options, correctOptionIndex: picked.correctOptionIndex },
+              { prompt: 'Company custom React question?', options: ['A', 'B', 'C', 'D'], correctOptionIndex: 0 }
+            ]
+          }
+        ]
+      });
+    expect(cfgRes.statusCode).toBe(200);
+    expect(cfgRes.body.data.knowEdgeConfig.sections[0].questionPool).toHaveLength(2);
+  });
+
+  it('enforces single-attempt lock on MCQs, hides answer keys until evaluated, and syncs unsubmitted invites on config update', async () => {
+    const recruiterToken = await registerAndLogin('ke.sync.rec@example.com', 'recruiter');
+    await request(app)
+      .post('/api/v1/recruiters/profile')
+      .set('Authorization', `Bearer ${recruiterToken}`)
+      .send({ companyName: 'SyncWorks' });
+
+    const jobRes = await request(app)
+      .post('/api/v1/jobs')
+      .set('Authorization', `Bearer ${recruiterToken}`)
+      .send({
+        title: 'Fullstack Engineer',
+        description: 'Build reliable apps',
+        requiredSkills: ['React', 'Node.js'],
+        location: 'Remote',
+        employmentType: 'Full-Time'
+      });
+    const jobId = jobRes.body.data._id;
+
+    const studentToken = await registerAndLogin('ke.sync.stu@example.com', 'student');
+    const applyRes = await request(app)
+      .post('/api/v1/applications')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({ jobId });
+    const applicationId = applyRes.body.data._id;
+
+    // Invite student BEFORE finalizing MCQs
+    const inviteRes = await request(app)
+      .post('/api/v1/knowedge/invite')
+      .set('Authorization', `Bearer ${recruiterToken}`)
+      .send({ applicationId });
+    expect(inviteRes.statusCode).toBe(201);
+    const sessionId = inviteRes.body.data._id;
+
+    // Update exam config afterwards with MCQ + Video Pitch + allowRetake: false
+    const futureDeadline = new Date(Date.now() + 7200 * 1000).toISOString();
+    const updateCfgRes = await request(app)
+      .put(`/api/v1/knowedge/job/${jobId}/config`)
+      .set('Authorization', `Bearer ${recruiterToken}`)
+      .send({
+        deadline: futureDeadline,
+        sections: [
+          {
+            key: 'technical_quiz',
+            enabled: true,
+            allowRetake: false,
+            questionsToShow: 1,
+            questionPool: [
+              { prompt: '2 + 2 = ?', options: ['3', '4', '5'], correctOptionIndex: 1 }
+            ]
+          },
+          {
+            key: 'video_pitch',
+            enabled: true,
+            allowRetake: false,
+            questionsToShow: 1,
+            questionPool: [{ prompt: 'Introduce yourself.' }]
+          }
+        ]
+      });
+    expect(updateCfgRes.statusCode).toBe(200);
+
+    // Unsubmitted student session should now have the synced MCQ + video_pitch + deadline
+    const studentListBefore = await request(app)
+      .get('/api/v1/knowedge/my')
+      .set('Authorization', `Bearer ${studentToken}`);
+    expect(studentListBefore.statusCode).toBe(200);
+    const syncedSession = studentListBefore.body.data.sessions.find((s) => s._id === sessionId);
+    expect(syncedSession.assignedSections).toHaveLength(2);
+    expect(syncedSession.assignedSections[0].questions[0].prompt).toBe('2 + 2 = ?');
+    expect(syncedSession.assignedSections[0].questions[0].correctOptionIndex).toBeUndefined();
+
+    // First submit wrong answer -> should grade 0, stay sanitized, and lock retakes
+    const firstSubmit = await request(app)
+      .post(`/api/v1/knowedge/${sessionId}/submit`)
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({
+        notes: 'Initial submit',
+        sectionAnswers: {
+          technical_quiz: [{ index: 0, selectedOptionIndex: 0 }]
+        }
+      });
+    expect(firstSubmit.statusCode).toBe(200);
+    expect(firstSubmit.body.data.assignedSections[0].sectionScore).toBe(0);
+    expect(firstSubmit.body.data.assignedSections[0].questions[0].correctOptionIndex).toBeUndefined();
+
+    // Second submit attempt when allowRetake is false -> must return 403
+    const secondSubmit = await request(app)
+      .post(`/api/v1/knowedge/${sessionId}/submit`)
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({
+        notes: 'Retry submit',
+        sectionAnswers: {
+          technical_quiz: [{ index: 0, selectedOptionIndex: 1 }]
+        }
+      });
+    expect(secondSubmit.statusCode).toBe(403);
+  });
 });

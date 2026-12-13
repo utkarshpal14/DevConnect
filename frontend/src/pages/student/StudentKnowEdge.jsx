@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import './applications.css';
 import NotificationBell from '../../components/notifications/NotificationBell.jsx';
 import VideoResumeStudio from '../../components/video/VideoResumeStudio.jsx';
+import VideoPitchPreview from '../../components/video/VideoPitchPreview.jsx';
 import {
   getStudentKnowEdgeSessions,
   submitStudentKnowEdgeSession,
@@ -101,9 +102,27 @@ export default function StudentKnowEdge({ user, onBack, onViewApplications, onBr
     activeRoom?.deadline && new Date(activeRoom.deadline).getTime() < Date.now()
   );
 
+  const nonVideoPreviouslySubmitted = Boolean(activeRoom?.sessionPayload?.submittedAt);
+  const isSectionLocked = (sec) => {
+    if (isDeadlineExpired || activeRoom?.status === 'Evaluated') return true;
+    if (!sec || sec.allowRetake) return false;
+    const hasStoredAnswer = typeof sec.sectionScore === 'number' || (sec.questions || []).some(
+      (q) =>
+        (q.selectedOptionIndex !== null && q.selectedOptionIndex !== undefined) ||
+        Boolean(q.studentAnswerText && q.studentAnswerText.trim())
+    );
+    return nonVideoPreviouslySubmitted || hasStoredAnswer;
+  };
+  const nonVideoSections = (activeRoom?.assignedSections || []).filter((s) => s.key !== 'video_pitch');
+  const allNonVideoLocked = Boolean(
+    isDeadlineExpired ||
+    activeRoom?.status === 'Evaluated' ||
+    (nonVideoPreviouslySubmitted && nonVideoSections.every((sec) => isSectionLocked(sec)))
+  );
+
   const handleSubmitResponse = async (e) => {
     e.preventDefault();
-    if (!activeRoom || isDeadlineExpired) return;
+    if (!activeRoom || allNonVideoLocked) return;
     try {
       setSubmitting(true);
       setErrorMsg('');
@@ -401,7 +420,15 @@ export default function StudentKnowEdge({ user, onBack, onViewApplications, onBr
                           </ul>
                         </div>
                       )}
-                      {!isDeadlineExpired && (
+                      {isDeadlineExpired ? (
+                        activeRoom.videoPitch?.url ? (
+                          <VideoPitchPreview videoResume={activeRoom.videoPitch} />
+                        ) : (
+                          <p style={{ margin: 0, fontSize: '13px', color: '#b91c1c', fontWeight: 600 }}>
+                            Deadline expired — no video pitch was submitted for this section.
+                          </p>
+                        )
+                      ) : (
                         <VideoResumeStudio
                           videoResume={activeRoom.videoPitch}
                           allowRetake={Boolean(sec.allowRetake)}
@@ -418,20 +445,29 @@ export default function StudentKnowEdge({ user, onBack, onViewApplications, onBr
                   );
                 }
 
+                const secLocked = isSectionLocked(sec);
+
                 return (
                   <div key={sec.key} style={{ background: '#fff', border: '1px solid #cbd5e1', borderRadius: '14px', padding: '20px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '8px', flexWrap: 'wrap' }}>
                       <div>
                         <div style={{ fontSize: '12px', fontWeight: 800, color: '#4f46e5' }}>
                           SECTION {secIndex + 1} OF {assignedSections.length}
                         </div>
                         <h3 style={{ margin: '2px 0 0', fontSize: '18px', fontWeight: 800, color: '#0f172a' }}>{sec.title}</h3>
                       </div>
-                      {typeof sec.sectionScore === 'number' && (
-                        <span style={{ background: '#ecfdf5', color: '#047857', padding: '4px 10px', borderRadius: '999px', fontSize: '12px', fontWeight: 800 }}>
-                          Score: {sec.sectionScore}/100
-                        </span>
-                      )}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        {secLocked && !isDeadlineExpired && (
+                          <span style={{ background: '#f1f5f9', color: '#475569', padding: '4px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: 700 }}>
+                            Locked (Single Attempt)
+                          </span>
+                        )}
+                        {typeof sec.sectionScore === 'number' && (
+                          <span style={{ background: '#ecfdf5', color: '#047857', padding: '4px 10px', borderRadius: '999px', fontSize: '12px', fontWeight: 800 }}>
+                            Score: {sec.sectionScore}/100
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {(!sec.questions || sec.questions.length === 0) ? (
@@ -448,11 +484,11 @@ export default function StudentKnowEdge({ user, onBack, onViewApplications, onBr
                               {sec.key === 'technical_quiz' && q.options?.length > 0 ? (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                                   {q.options.map((opt, oi) => (
-                                    <label key={oi} style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: isDeadlineExpired ? 'not-allowed' : 'pointer' }}>
+                                    <label key={oi} style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: secLocked ? 'not-allowed' : 'pointer', opacity: secLocked && ans.selectedOptionIndex !== oi ? 0.7 : 1 }}>
                                       <input
                                         type="radio"
                                         name={`q-${sec.key}-${qi}`}
-                                        disabled={isDeadlineExpired}
+                                        disabled={secLocked}
                                         checked={ans.selectedOptionIndex === oi}
                                         onChange={() => updateQuestionAnswer(sec.key, qi, { selectedOptionIndex: oi })}
                                       />
@@ -463,11 +499,11 @@ export default function StudentKnowEdge({ user, onBack, onViewApplications, onBr
                               ) : (
                                 <textarea
                                   rows={4}
-                                  disabled={isDeadlineExpired}
+                                  disabled={secLocked}
                                   value={ans.studentAnswerText || ''}
                                   onChange={(e) => updateQuestionAnswer(sec.key, qi, { studentAnswerText: e.target.value })}
                                   placeholder="Write your answer / code solution here..."
-                                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', background: '#fff' }}
+                                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', background: secLocked ? '#f1f5f9' : '#fff' }}
                                 />
                               )}
                             </div>
@@ -487,11 +523,11 @@ export default function StudentKnowEdge({ user, onBack, onViewApplications, onBr
                 <textarea
                   id="knowedge-notes"
                   rows={3}
-                  disabled={isDeadlineExpired}
+                  disabled={allNonVideoLocked}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Optional summary, GitHub repository, or demo links..."
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginBottom: '14px' }}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginBottom: '14px', background: allNonVideoLocked ? '#f1f5f9' : '#fff' }}
                 />
                 <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                   <button
@@ -504,10 +540,18 @@ export default function StudentKnowEdge({ user, onBack, onViewApplications, onBr
                   <button
                     type="submit"
                     className="btn-browse-cta"
-                    disabled={submitting || isDeadlineExpired}
-                    style={{ opacity: isDeadlineExpired ? 0.5 : 1 }}
+                    disabled={submitting || allNonVideoLocked}
+                    style={{ opacity: allNonVideoLocked ? 0.55 : 1, cursor: allNonVideoLocked ? 'not-allowed' : 'pointer' }}
                   >
-                    {submitting ? 'Submitting...' : activeRoom.status === 'Submitted' ? 'Update Exam Submission' : 'Submit KnowEdge Exam'}
+                    {submitting
+                      ? 'Submitting...'
+                      : activeRoom?.status === 'Evaluated'
+                        ? 'Exam Evaluated'
+                        : allNonVideoLocked
+                          ? 'Submission Locked (Single Attempt)'
+                          : nonVideoPreviouslySubmitted
+                            ? 'Update Exam Submission'
+                            : 'Submit KnowEdge Exam'}
                   </button>
                 </div>
               </form>

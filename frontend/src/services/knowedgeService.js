@@ -23,6 +23,9 @@ const request = async (endpoint, options = {}) => {
   return data.data;
 };
 
+export const getGlobalMcqBank = (category = '') =>
+  request(`/mcq-bank${category ? `?category=${encodeURIComponent(category)}` : ''}`);
+
 export const updateKnowEdgeJobConfig = (jobId, config) =>
   request(`/job/${jobId}/config`, {
     method: 'PUT',

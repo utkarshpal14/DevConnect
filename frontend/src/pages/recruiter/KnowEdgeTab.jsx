@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
+  getGlobalMcqBank,
   getRecruiterKnowEdgeSessions,
   evaluateKnowEdgeSession,
   updateKnowEdgeJobConfig
@@ -67,6 +68,10 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
   const [deadline, setDeadline] = useState('');
   const [sections, setSections] = useState(DEFAULT_SECTIONS);
   const [draftQ, setDraftQ] = useState({}); // { [sectionKey]: { prompt, options: ['','','',''], correctOptionIndex: 0 } }
+  const [bankCategories, setBankCategories] = useState([]);
+  const [bankQuestions, setBankQuestions] = useState([]);
+  const [bankCategory, setBankCategory] = useState('All');
+  const [showMcqBank, setShowMcqBank] = useState(true);
   const [savingConfig, setSavingConfig] = useState(false);
   const [configMsg, setConfigMsg] = useState('');
 
@@ -134,6 +139,15 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
   };
 
   useEffect(() => {
+    getGlobalMcqBank()
+      .then((data) => {
+        setBankCategories(data?.categories || []);
+        setBankQuestions(data?.questions || []);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (mode === 'evaluate' && selectedJobId) {
       loadJobSessions(selectedJobId);
     }
@@ -184,6 +198,23 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
     );
   };
 
+  const handleAddBankQuestions = (questionsToAdd) => {
+    setSections((prev) =>
+      prev.map((s) => {
+        if (s.key !== 'technical_quiz') return s;
+        const existingPrompts = new Set((s.questionPool || []).map((q) => q.prompt.trim().toLowerCase()));
+        const fresh = questionsToAdd
+          .filter((q) => !existingPrompts.has(q.prompt.trim().toLowerCase()))
+          .map((q) => ({
+            prompt: q.prompt,
+            options: [...q.options],
+            correctOptionIndex: q.correctOptionIndex
+          }));
+        return fresh.length > 0 ? { ...s, questionPool: [...(s.questionPool || []), ...fresh] } : s;
+      })
+    );
+  };
+
   const handleSaveExamConfig = async (e) => {
     e.preventDefault();
     if (!selectedJobId) return;
@@ -222,7 +253,7 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
       } else if (sec.key === 'video_pitch' && typeof session.videoPitch?.sentiment?.communicationScore === 'number') {
         initialScores[sec.key] = session.videoPitch.sentiment.communicationScore;
       } else {
-        initialScores[sec.key] = 75;
+        initialScores[sec.key] = 0;
       }
     });
     setSectionScores(initialScores);
@@ -527,6 +558,102 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
                           </div>
                         )}
                       </div>
+
+                      {/* Shared Global MCQ Bank available across all companies & jobs */}
+                      {sec.key === 'technical_quiz' && bankQuestions.length > 0 && (() => {
+                        const existingSet = new Set((sec.questionPool || []).map((q) => q.prompt.trim().toLowerCase()));
+                        const visibleBank = bankCategory === 'All'
+                          ? bankQuestions
+                          : bankQuestions.filter((q) => q.category === bankCategory);
+                        return (
+                          <div style={{ marginTop: '12px', background: '#eef2ff', border: '1px solid #c7d2fe', borderRadius: '10px', padding: '12px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: showMcqBank ? '10px' : 0 }}>
+                              <strong style={{ fontSize: '13px', color: '#312e81' }}>
+                                📚 Global MCQ Bank ({bankQuestions.length} shared questions for any company/job)
+                              </strong>
+                              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                                <select
+                                  value={bankCategory}
+                                  onChange={(e) => setBankCategory(e.target.value)}
+                                  style={{ padding: '4px 8px', borderRadius: '6px', border: '1px solid #a5b4fc', fontSize: '12px', fontWeight: 600, background: '#fff' }}
+                                >
+                                  <option value="All">All Topics ({bankQuestions.length})</option>
+                                  {bankCategories.map((cat) => (
+                                    <option key={cat} value={cat}>{cat}</option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  className="btn-action-sm"
+                                  style={{ background: '#4f46e5', color: '#fff', border: 'none', fontWeight: 700 }}
+                                  onClick={() => handleAddBankQuestions(visibleBank)}
+                                >
+                                  + Add All Visible
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-action-sm"
+                                  onClick={() => setShowMcqBank((v) => !v)}
+                                >
+                                  {showMcqBank ? 'Hide Bank' : 'Browse Bank'}
+                                </button>
+                              </div>
+                            </div>
+
+                            {showMcqBank && (
+                              <div style={{ maxHeight: '230px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                {visibleBank.map((bq) => {
+                                  const alreadyAdded = existingSet.has(bq.prompt.trim().toLowerCase());
+                                  return (
+                                    <div
+                                      key={bq.id}
+                                      style={{
+                                        background: '#fff',
+                                        border: '1px solid #c7d2fe',
+                                        borderRadius: '8px',
+                                        padding: '8px 10px',
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        gap: '10px',
+                                        fontSize: '12px'
+                                      }}
+                                    >
+                                      <div>
+                                        <span style={{ background: '#e0e7ff', color: '#3730a3', padding: '1px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: 800, marginRight: '6px' }}>
+                                          {bq.category}
+                                        </span>
+                                        <strong style={{ color: '#0f172a' }}>{bq.prompt}</strong>
+                                        <div style={{ color: '#64748b', fontSize: '11px', marginTop: '2px' }}>
+                                          Answer: <strong style={{ color: '#047857' }}>{bq.options[bq.correctOptionIndex]}</strong>
+                                        </div>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        disabled={alreadyAdded}
+                                        onClick={() => handleAddBankQuestions([bq])}
+                                        style={{
+                                          flexShrink: 0,
+                                          padding: '4px 10px',
+                                          borderRadius: '6px',
+                                          border: 'none',
+                                          fontSize: '11px',
+                                          fontWeight: 800,
+                                          cursor: alreadyAdded ? 'default' : 'pointer',
+                                          background: alreadyAdded ? '#ecfdf5' : '#4f46e5',
+                                          color: alreadyAdded ? '#047857' : '#fff'
+                                        }}
+                                      >
+                                        {alreadyAdded ? '✓ Added' : '+ Select'}
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>

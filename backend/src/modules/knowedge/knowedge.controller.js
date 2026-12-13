@@ -2,6 +2,13 @@ const knowEdgeService = require('./knowedge.service');
 const { successResponse } = require('../../utils/response.util');
 
 class KnowEdgeController {
+  getMcqBank(req, res, next) {
+    try {
+      const bank = knowEdgeService.getMcqBank({ category: req.query.category });
+      return successResponse(res, 200, 'Global KnowEdge MCQ bank retrieved', bank);
+    } catch (error) { next(error); }
+  }
+
   async updateJobConfig(req, res, next) {
     try {
       const config = await knowEdgeService.updateJobExamConfig(req.user._id, req.params.jobId, req.body);
