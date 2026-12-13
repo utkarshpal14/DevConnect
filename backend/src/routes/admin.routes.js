@@ -19,6 +19,12 @@ router.get('/dashboard', AdminController.getDashboard);
 // GET /api/v1/admin/users — paginated user management list
 router.get('/users', AdminController.getUsers);
 
+// POST /api/v1/admin/users — create a new user
+router.post('/users', AdminController.createUser);
+
+// PATCH /api/v1/admin/users/:id — update user details
+router.patch('/users/:id', AdminController.updateUser);
+
 // PATCH /api/v1/admin/users/:id/toggle — enable/disable user account
 router.patch('/users/:id/toggle', AdminController.toggleUserStatus);
 
