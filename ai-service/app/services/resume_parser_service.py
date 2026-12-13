@@ -7,6 +7,7 @@ import io
 import re
 import json
 import os
+import pymupdf as fitz
 from typing import Dict, Any, List, Optional, Tuple
 from pypdf import PdfReader
 
@@ -26,20 +27,44 @@ CANONICAL_SKILLS, SKILL_ALIASES = load_skills_dictionary()
 
 
 def extract_text_from_pdf_bytes(pdf_bytes: bytes) -> str:
-    """Extract raw text from PDF bytes. Returns empty string if unreadable or scanned."""
     if not pdf_bytes:
         return ""
+
+    # Primary extraction using PyMuPDF
+    try:
+        pages = []
+
+        with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
+            for page in doc:
+                text = page.get_text("text", sort=True)
+
+                if text.strip():
+                    pages.append(text)
+
+        result = "\n".join(pages).strip()
+
+        if result:
+            return result
+
+    except Exception:
+        pass
+
+    # Fallback using existing pypdf library
     try:
         reader = PdfReader(io.BytesIO(pdf_bytes))
-        extracted_pages = []
+
+        pages = []
+
         for page in reader.pages:
             text = page.extract_text()
+
             if text:
-                extracted_pages.append(text)
-        return "\n".join(extracted_pages).strip()
+                pages.append(text)
+
+        return "\n".join(pages).strip()
+
     except Exception:
         return ""
-
 
 def clean_and_normalize_text(text: str) -> str:
     """Normalize whitespace, Unicode ligatures, and clean non-printable characters."""
@@ -88,13 +113,27 @@ def extract_phone(text: str) -> Optional[str]:
     return match.group(0).strip() if match else None
 
 
-def extract_social_links(text: str) -> Tuple[Optional[str], Optional[str]]:
-    """Extract GitHub and LinkedIn profile URLs."""
-    gh_match = re.search(r"https?://(?:www\.)?github\.com/[a-zA-Z0-9_/-]+", text, re.IGNORECASE)
-    li_match = re.search(r"(?:https?://)?(?:www\.)?linkedin\.com/in/[a-zA-Z0-9_/-]+", text, re.IGNORECASE)
+def extract_social_links(
+    text: str
+) -> Tuple[Optional[str], Optional[str]]:
 
-    github_url = gh_match.group(0).strip() if gh_match else None
-    linkedin_url = li_match.group(0).strip() if li_match else None
+    gh_match = re.search(
+        r"(?:https?://)?(?:www\.)?github\.com/[a-zA-Z0-9_-]+",
+        text,
+        re.IGNORECASE
+    )
+
+    li_match = re.search(
+        r"(?:https?://)?(?:www\.)?linkedin\.com/in/[a-zA-Z0-9_/-]+",
+        text,
+        re.IGNORECASE
+    )
+
+    github_url = gh_match.group(0) if gh_match else None
+    linkedin_url = li_match.group(0) if li_match else None
+
+    if github_url and not github_url.startswith("http"):
+        github_url = "https://" + github_url
 
     if linkedin_url and not linkedin_url.startswith("http"):
         linkedin_url = "https://" + linkedin_url
@@ -157,14 +196,21 @@ def extract_education(text: str) -> Optional[Dict[str, Any]]:
     ]
 
     field_patterns = [
-        r"\b(Computer Science(?: and Engineering| Engineering)?(?:\s*\([^)]+\))?|Information Technology|Data Science|Software Engineering|Electronics|Electrical Engineering|Mechanical Engineering)\b"
+        r"\b(Computer Science"
+        r"(?:\s+(?:and|&)\s+Engineering|\s+Engineering)?"
+        r"|Information Technology"
+        r"|Artificial Intelligence"
+        r"|Data Science"
+        r"|Software Engineering"
+        r"|Electronics"
+        r"|Electrical Engineering"
+        r"|Mechanical Engineering)\b"
+        r"(?:\s*\([^)]+\))?"
     ]
 
     institution_keywords = [
         r"([A-Z][a-zA-Z\s&.,'-]*(?:University|Institute|College|Academy|Polytechnic)[a-zA-Z\s&.,'-]*)"
     ]
-
-    year_pattern = r"\b(20[12][0-9])\b"
 
     degree = None
     for pattern in degree_patterns:
@@ -190,8 +236,45 @@ def extract_education(text: str) -> Optional[Dict[str, Any]]:
                 institution = cand
                 break
 
-    year_match = re.findall(year_pattern, text)
-    graduation_year = year_match[-1] if year_match else None
+    year_range = re.search(
+        r"\b(20\d{2})\s*[-–—]\s*(20\d{2})\b",
+        text
+    )
+
+    expected_year = re.search(
+        r"(?:expected|graduation|graduating)"
+        r"\s*[:\-]?\s*(20\d{2})",
+        text,
+        re.IGNORECASE
+    )
+        # Extract CGPA
+    cgpa = None
+
+    cgpa_match = re.search(
+        r"\bCGPA\s*[:=\-]?\s*(\d{1,2}(?:\.\d+)?)",
+        text,
+        re.IGNORECASE
+    )
+
+    if not cgpa_match:
+        cgpa_match = re.search(
+            r"\b(\d{1,2}(?:\.\d+)?)\s*CGPA\b",
+            text,
+            re.IGNORECASE
+        )
+
+    if cgpa_match:
+        value = float(cgpa_match.group(1))
+
+        if 0 <= value <= 10:
+            cgpa = value
+    graduation_year = None
+
+    if year_range:
+        graduation_year = year_range.group(2)
+
+    elif expected_year:
+        graduation_year = expected_year.group(1)
 
     if institution or degree or field_of_study or graduation_year:
         return {
@@ -199,94 +282,270 @@ def extract_education(text: str) -> Optional[Dict[str, Any]]:
             "degree": degree,
             "fieldOfStudy": field_of_study,
             "branch": field_of_study,
-            "graduationYear": graduation_year
+            "graduationYear": graduation_year,
+            "cgpa": cgpa
         }
     return None
 
-
 def extract_projects(text: str) -> List[Dict[str, Any]]:
-    """Extract project titles, bullet points, and tech stacks."""
-    proj_section_match = re.search(
-        r"(?:PROJECTS|ACADEMIC PROJECTS|PERSONAL PROJECTS|KEY PROJECTS)\b(.*?)(?:EDUCATION|EXPERIENCE|CERTIFICATIONS|SKILLS|ACHIEVEMENTS|$)",
-        text,
-        re.IGNORECASE | re.DOTALL
+    projects = []
+    current_project = None
+
+    lines = [
+        line.strip()
+        for line in text.splitlines()
+        if line.strip()
+    ]
+
+    action_pattern = (
+        r"^(Developed|Built|Created|Implemented|Designed|"
+        r"Used|Integrated|Deployed|Trained|Improved|"
+        r"Worked|Managed|Applied|Utilized|Performed|"
+        r"Optimized|Collaborated|Engineered)\b"
     )
 
-    projects = []
-    if proj_section_match:
-        section_text = proj_section_match.group(1).strip()
-        section_text = re.sub(r'(\.\s*|\n)(?=([A-Z][^•\n]{3,60}?\|\s*(?:GitHub|Live|\b)))', r'\1\n', section_text)
-        lines = [line.strip() for line in section_text.split("\n") if line.strip()]
-        current_project = None
+    for line in lines:
 
-        for line in lines:
-            if line.startswith(("-", "•", "*", ">", "●")):
-                desc = line.lstrip("-•*>● ").strip()
-                if current_project:
-                    if current_project["description"]:
-                        current_project["description"] += " " + desc
-                    else:
-                        current_project["description"] = desc
-            else:
-                clean_line = line.strip()
-                if len(clean_line) >= 4:
-                    if current_project:
-                        projects.append(current_project)
+        # Detect bullet points and description sentences
+        is_bullet = bool(
+            re.match(r"^[-•●▪*]\s+", line)
+        )
 
-                    title = clean_line
-                    if "|" in clean_line:
-                        title = clean_line.split("|")[0].strip()
+        clean_line = re.sub(
+            r"^[-•●▪*]\s+", "", line
+        ).strip()
 
-                    techs = extract_skills(clean_line)
-                    current_project = {
-                        "title": title[:150],
-                        "description": "",
-                        "technologies": techs,
-                        "techStack": techs
-                    }
+        if not clean_line:
+            continue
 
-        if current_project:
-            projects.append(current_project)
+        is_description = bool(
+            re.match(
+                action_pattern,
+                clean_line,
+                re.IGNORECASE
+            )
+        )
 
-    valid_projects = []
-    for p in projects:
-        title = p.get("title", "").strip()
-        desc = p.get("description", "").strip()
-        if len(title) >= 3 and not re.match(r"^[-–—|•]+$", title):
-            if not desc:
-                desc = f"Built and developed {title} utilizing modern engineering practices."
-            p["description"] = desc[:2000]
-            valid_projects.append(p)
+        # Detect technology and project metadata
+        is_metadata = bool(
+            re.search(
+                r"^(Independent project|Team project|"
+                r"Academic project|Personal project|"
+                r"Technologies|Tech Stack|Tools|Stack)\b",
+                clean_line,
+                re.IGNORECASE
+            )
+        )
+        # Detect standalone technology stack lines
+                # Detect project category subtitles
+        is_project_subtitle = bool(
+            re.fullmatch(
+                r"(?:[\w&/.-]+\s+){1,6}Project(?:\s*\|\s*.+)?",
+                clean_line,
+                re.IGNORECASE
+            )
+        )
 
-    return valid_projects[:5]
+        if (
+            current_project
+            and not current_project["description"]
+            and is_project_subtitle
+            and not is_bullet
+            and not is_description
+        ):
+            is_metadata = True
+        detected_skills = extract_skills(clean_line)
 
+        if (
+            current_project
+            and clean_line.count(",") >= 2
+            and len(detected_skills) >= 3
+            and not is_description
+            and not is_bullet
+        ):
+            is_metadata = True
+        if is_metadata:
+            if current_project:
+                techs = extract_skills(clean_line)
+
+                current_project["technologies"] = sorted(
+                    set(
+                        current_project["technologies"]
+                        + techs
+                    )
+                )
+
+                current_project["techStack"] = (
+                    current_project["technologies"].copy()
+                )
+
+            continue
+
+        # Detect potential project titles
+        is_title = (
+            not is_bullet
+            and not is_description
+            and not is_metadata
+            and 1 <= len(clean_line.split()) <= 12
+            and clean_line[0].isupper()
+            and not clean_line.endswith((".", ",", ";"))
+        )
+
+        if is_title:
+            if current_project:
+                projects.append(current_project)
+
+            current_project = {
+                "title": clean_line.split("|")[0].strip(),
+                "description": "",
+                "technologies": extract_skills(clean_line),
+                "techStack": extract_skills(clean_line),
+                "githubUrl": None,
+                "liveUrl": None
+            }
+
+        elif current_project:
+            current_project["description"] = (
+                current_project["description"]
+                + " "
+                + clean_line
+            ).strip()
+
+    if current_project:
+        projects.append(current_project)
+
+    # Extract additional technologies from descriptions
+    for project in projects:
+        techs = extract_skills(project["description"])
+
+        project["technologies"] = sorted(
+            set(project["technologies"] + techs)
+        )
+
+        project["techStack"] = (
+            project["technologies"].copy()
+        )
+
+    return projects
 
 def extract_certifications(text: str) -> List[str]:
-    """Extract listed certifications from resume, splitting inline pipe items if present."""
-    cert_section_match = re.search(
-        r"(?:CERTIFICATIONS|LICENSES|ACCREDITATIONS)\b(.*?)(?:EDUCATION|EXPERIENCE|PROJECTS|SKILLS|ACHIEVEMENTS|$)",
-        text,
-        re.IGNORECASE | re.DOTALL
-    )
-
+    """Extract entries from the already isolated certification section."""
     certifications = []
-    if cert_section_match:
-        section_text = cert_section_match.group(1).strip()
-        lines = [line.strip() for line in section_text.split("\n") if line.strip()]
-        for line in lines:
-            parts = [p.strip() for p in line.split("|")]
-            for part in parts:
-                cleaned = part.lstrip("-•*>● 0123456789.)").strip()
-                if 4 <= len(cleaned) <= 120 and not re.match(r"^[0-9\s.,-]+$", cleaned):
+    for line in text.splitlines():
+        for part in line.split("|"):
+            cleaned = re.sub(r"^\s*(?:[-•*>●▪]\s*|\d+[.)]\s+)", "", part).strip()
+            if 4 <= len(cleaned) <= 120 and not re.fullmatch(r"[0-9\s.,-]+", cleaned):
+                if cleaned not in certifications:
                     certifications.append(cleaned)
-
     return certifications[:6]
 
+
+def split_resume_sections(text):
+    headings = {
+        "PROFILE": "summary",
+        "SUMMARY": "summary",
+        "PROFESSIONAL SUMMARY": "summary",
+        "ABOUT ME": "summary",
+        "OBJECTIVE": "summary",
+        "EDUCATION": "education",
+        "ACADEMIC BACKGROUND": "education",
+        "ACADEMIC QUALIFICATIONS": "education",
+        "PROJECTS": "projects",
+        "ACADEMIC PROJECTS": "projects",
+        "PERSONAL PROJECTS": "projects",
+        "TECHNICAL PROJECTS": "projects",
+        "KEY PROJECTS": "projects",
+        "SKILLS": "skills",
+        "TECHNICAL SKILLS": "skills",
+        "CERTIFICATIONS": "certifications",
+        "CERTIFICATES": "certifications",
+        "LICENSES": "certifications",
+        "ACCREDITATIONS": "certifications",
+        "LICENSES & CERTIFICATIONS": "certifications",
+        "LICENSES AND CERTIFICATIONS": "certifications",
+        "PROFESSIONAL CERTIFICATIONS": "certifications",
+        "EXPERIENCE": "experience",
+        "WORK EXPERIENCE": "experience",
+        "ACHIEVEMENTS": "achievements",
+        "INTERESTS": "interests",
+        "LANGUAGES": "languages"
+    }
+
+    sections = {"header": []}
+    current_section = "header"
+
+    for line in text.splitlines():
+        line = line.strip()
+
+        if not line:
+            continue
+
+        heading = line.upper().rstrip(":").strip()
+
+        if heading in headings:
+            current_section = headings[heading]
+            sections.setdefault(current_section, [])
+        else:
+            sections[current_section].append(line)
+
+    return {
+        key: "\n".join(value)
+        for key, value in sections.items()
+    }
+
+def generate_headline(summary, skills):
+
+    summary = (summary or "").lower()
+
+    skills = [skill.lower() for skill in skills]
+
+    roles = []
+
+    # Identify academic background
+    if "computer science" in summary:
+        roles.append("Computer Science Undergraduate")
+
+    elif "student" in summary:
+        roles.append("Student")
+
+    # Identify full-stack development
+    if (
+        "full-stack" in summary
+        or "full stack" in summary
+        or (any(skill in skills for skill in ("react", "react.js", "reactjs"))
+            and "node.js" in skills)
+    ):
+        roles.append("Full-Stack Development")
+
+    # Identify machine learning
+    if (
+        "machine learning" in summary
+        or "machine learning" in skills
+    ):
+        roles.append("Machine Learning")
+
+    # Identify data science
+    elif (
+        "data science" in summary
+        or "data science" in skills
+    ):
+        roles.append("Data Science")
+
+    # Identify cloud computing
+    if len(roles) < 3 and (
+        "azure" in skills or "aws" in skills
+    ):
+        roles.append("Cloud Computing")
+
+    if roles:
+        return " | ".join(roles[:3])
+
+    return "Aspiring Software Engineer"
 
 def parse_resume_bytes(pdf_bytes: bytes, filename: str = "resume.pdf") -> Dict[str, Any]:
     """
     Main parser execution function.
-    Reads PDF bytes, cleans text, extracts all structured fields, and returns a verified dictionary.
+    Reads PDF bytes, cleans text, extracts all structured fields, and returns a structured dictionary.
     """
     text = extract_text_from_pdf_bytes(pdf_bytes)
     cleaned_text = clean_and_normalize_text(text)
@@ -306,20 +565,40 @@ def parse_resume_bytes(pdf_bytes: bytes, filename: str = "resume.pdf") -> Dict[s
             "projects": [],
             "certifications": []
         }
-
+    sections = split_resume_sections(cleaned_text)
     skills = extract_skills(cleaned_text)
-    education = extract_education(cleaned_text)
-    projects = extract_projects(cleaned_text)
-    certifications = extract_certifications(cleaned_text)
+    education = extract_education(
+        sections.get("education", "")
+    )
+    projects = extract_projects(
+        sections.get("projects", "")
+    )
+    certifications = extract_certifications(sections.get("certifications", ""))
     name = extract_candidate_name(cleaned_text)
     email = extract_email(cleaned_text)
     phone = extract_phone(cleaned_text)
+
     github_url, linkedin_url = extract_social_links(cleaned_text)
 
     headline = None
-    if skills:
-        top_skills = skills[:3]
-        headline = f"Aspiring Engineer | {', '.join(top_skills)}"
+
+    header_lines = sections.get("header", "").splitlines()
+
+    for line in header_lines[1:]:
+        if (
+            "@" not in line
+            and "linkedin" not in line.lower()
+            and "github" not in line.lower()
+            and not re.search(r"\d{7,}", line)
+            and not re.search(r"https?://", line)
+        ):
+            headline = line.strip()
+            break
+
+    summary = " ".join(sections.get("summary", "").split()) or None
+
+    if not headline:
+        headline = generate_headline(summary, skills)
 
     return {
         "name": name,
@@ -328,7 +607,7 @@ def parse_resume_bytes(pdf_bytes: bytes, filename: str = "resume.pdf") -> Dict[s
         "headline": headline,
         "githubUrl": github_url,
         "linkedinUrl": linkedin_url,
-        "summary": cleaned_text[:300].strip() if cleaned_text else None,
+        "summary": summary,
         "skills": skills,
         "education": education,
         "projects": projects,

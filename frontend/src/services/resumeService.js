@@ -133,3 +133,29 @@ export const addCertificationToProfile = async (certData) => {
   }
   return data.data;
 };
+
+export const replaceResumeProfile = async (profileData) => {
+  const token = getToken();
+
+  const response = await fetch(
+    `${API_BASE_URL}/students/resume/replace`,
+    {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify(profileData)
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      data.message || 'Failed to replace resume details'
+    );
+  }
+
+  return data.data;
+};

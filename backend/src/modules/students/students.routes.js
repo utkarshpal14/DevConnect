@@ -45,6 +45,72 @@ router.post('/coding-profiles/sync', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+router.put('/resume/replace', async (req, res, next) => {
+  try {
+    const {
+      skills,
+      projects,
+      certifications,
+      education,
+      headline,
+      bio,
+      githubUrl,
+      linkedinUrl
+    } = req.body;
+
+    if (
+      !Array.isArray(skills) ||
+      !Array.isArray(projects) ||
+      !Array.isArray(certifications)
+    ) {
+      return res.status(400).json({
+        message: 'Invalid resume data'
+      });
+    }
+
+    if (
+      !skills.length &&
+      !projects.length &&
+      !certifications.length &&
+      !education?.institution
+    ) {
+      return res.status(400).json({
+        message: 'Resume extraction is incomplete'
+      });
+    }
+
+    const profile = await StudentProfile.findOneAndUpdate(
+      { userId: req.user._id },
+      {
+        $set: {
+          skills,
+          projects,
+          certifications,
+          education: education || {},
+          headline: headline || '',
+          bio: bio || '',
+          githubUrl: githubUrl || '',
+          linkedinUrl: linkedinUrl || ''
+        }
+      },
+      {
+        new: true,
+        upsert: true,
+        runValidators: true
+      }
+    );
+
+    res.status(200).json({
+      success: true,
+      message: 'Resume details replaced successfully',
+      data: profile
+    });
+
+  } catch (error) {
+    next(error);
+  }
+});
+
 // Profile management
 router.get('/profile', (req, res, next) => studentsController.getProfile(req, res, next));
 router.post('/profile', validateProfile, (req, res, next) => studentsController.createOrUpdateProfile(req, res, next));
