@@ -1,12 +1,6 @@
 import React, { useState, useRef } from 'react';
 import './resumeUpload.css';
-import {
-  parseResume,
-  addSkillToProfile,
-  updateStudentProfile,
-  addProjectToProfile,
-  addCertificationToProfile
-} from '../../services/resumeService.js';
+import { parseResume, replaceResumeProfile } from '../../services/resumeService.js';
 
 export default function ResumeUploadModal({
   isOpen = false,
@@ -104,99 +98,92 @@ export default function ResumeUploadModal({
   };
 
   const handleConfirmAndSync = async () => {
-    if (!parsedData) return;
+  if (!parsedData || syncing) return;
 
-    setSyncing(true);
-    setSyncStatus('Synchronizing verified skills to your portfolio...');
+  const confirmed = window.confirm(
+    'Replace your existing resume details with the new resume?'
+  );
 
-    try {
-      // 1. Add skills to student profile
-      if (Array.isArray(parsedData.skills) && parsedData.skills.length > 0) {
-        for (const skill of parsedData.skills) {
-          try {
-            await addSkillToProfile(skill);
-          } catch {
-            // Ignore duplicates or minor skill conflict
+  if (!confirmed) return;
+
+  setSyncing(true);
+  setError(null);
+  setSyncStatus('Replacing previous resume details...');
+
+  try {
+    const edu = parsedData.education || {};
+
+    const profilePayload = {
+      headline: parsedData.headline || '',
+      bio: parsedData.summary || '',
+      githubUrl: parsedData.githubUrl || '',
+      linkedinUrl: parsedData.linkedinUrl || '',
+
+      education: {
+        institution: edu.institution || '',
+        degree: edu.degree || '',
+        branch: edu.branch || edu.fieldOfStudy || '',
+        graduationYear: edu.graduationYear
+          ? Number(edu.graduationYear)
+          : undefined,
+        cgpa: edu.cgpa != null
+          ? Number(edu.cgpa)
+          : undefined
+      },
+
+      skills: parsedData.skills || [],
+
+      projects: (parsedData.projects || [])
+        .filter(p => p.title && p.description)
+        .map(p => ({
+          title: p.title,
+          description: p.description,
+          techStack: p.techStack?.length
+            ? p.techStack
+            : (p.technologies || []),
+          githubUrl: p.githubUrl || '',
+          liveUrl: p.liveUrl || ''
+        })),
+
+      certifications: (parsedData.certifications || [])
+        .map(cert => {
+          const title = typeof cert === 'string'
+            ? cert
+            : cert.title;
+
+          let issuer = 'Unknown issuer';
+
+          if (/azure|microsoft/i.test(title)) {
+            issuer = 'Microsoft';
+          } else if (/aws|amazon/i.test(title)) {
+            issuer = 'Amazon Web Services';
+          } else if (/google/i.test(title)) {
+            issuer = 'Google';
+          } else if (/cisco/i.test(title)) {
+            issuer = 'Cisco';
           }
-        }
-      }
 
-      // 2. Sync profile details: headline, education (with branch), and social links
-      const profilePayload = {};
-      if (parsedData.headline) profilePayload.headline = parsedData.headline;
-      if (parsedData.githubUrl) profilePayload.githubUrl = parsedData.githubUrl;
-      if (parsedData.linkedinUrl) profilePayload.linkedinUrl = parsedData.linkedinUrl;
+          return {
+            title,
+            issuer: cert?.issuer || issuer
+          };
+        })
+        .filter(cert => cert.title)
+    };
 
-      if (parsedData.education) {
-        profilePayload.education = {
-          institution: parsedData.education.institution || '',
-          degree: parsedData.education.degree || '',
-          branch: parsedData.education.branch || parsedData.education.fieldOfStudy || '',
-          graduationYear: parsedData.education.graduationYear ? Number(parsedData.education.graduationYear) : undefined
-        };
-      }
+    await replaceResumeProfile(profilePayload);
 
-      if (Object.keys(profilePayload).length > 0) {
-        setSyncStatus('Updating profile and education details...');
-        try {
-          await updateStudentProfile(profilePayload);
-        } catch {
-          // Non-blocking
-        }
-      }
+    setStep('confirmed');
+    onSuccess(parsedData);
 
-      // 3. Sync detected projects
-      if (Array.isArray(parsedData.projects) && parsedData.projects.length > 0) {
-        setSyncStatus('Adding detected projects to portfolio...');
-        for (const proj of parsedData.projects) {
-          if (proj.title && proj.description) {
-            try {
-              await addProjectToProfile({
-                title: proj.title,
-                description: proj.description,
-                techStack: Array.isArray(proj.techStack) && proj.techStack.length > 0
-                  ? proj.techStack
-                  : (Array.isArray(proj.technologies) ? proj.technologies : [])
-              });
-            } catch {
-              // Ignore individual project error
-            }
-          }
-        }
-      }
-
-      // 4. Sync detected certifications
-      if (Array.isArray(parsedData.certifications) && parsedData.certifications.length > 0) {
-        setSyncStatus('Adding certifications...');
-        for (const cert of parsedData.certifications) {
-          const certTitle = typeof cert === 'string' ? cert : cert.title;
-          if (certTitle) {
-            let issuer = 'Certification Authority';
-            if (/azure|microsoft/i.test(certTitle)) issuer = 'Microsoft';
-            else if (/aws|amazon/i.test(certTitle)) issuer = 'Amazon Web Services';
-            else if (/google/i.test(certTitle)) issuer = 'Google';
-            else if (/cisco/i.test(certTitle)) issuer = 'Cisco';
-
-            try {
-              await addCertificationToProfile({
-                title: certTitle,
-                issuer: (typeof cert === 'object' && cert.issuer) ? cert.issuer : issuer
-              });
-            } catch {
-              // Ignore individual cert error
-            }
-          }
-        }
-      }
-
-      setStep('confirmed');
-      onSuccess(parsedData);
-    } catch (err) {
-      setError(err.message || 'Failed to sync parsed data to profile.');
-    } finally {
-      setSyncing(false);
-    }
-  };
+  } catch (err) {
+    setError(
+      err.message || 'Failed to replace resume details'
+    );
+  } finally {
+    setSyncing(false);
+  }
+};
 
   const handleReset = () => {
     setFile(null);
@@ -391,6 +378,7 @@ export default function ResumeUploadModal({
                         .filter(Boolean)
                         .join(' in ')}
                       {parsedData.education.graduationYear && ` • Graduating ${parsedData.education.graduationYear}`}
+                      {parsedData.education.cgpa != null &&` • CGPA: ${parsedData.education.cgpa}`}
                     </div>
                   </div>
                 </div>
