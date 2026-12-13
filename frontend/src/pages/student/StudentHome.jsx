@@ -8,13 +8,33 @@ const quickLinks = [
   { number: '03', label: 'Career signals', detail: 'Add credentials and achievements.' }
 ];
 
-export default function StudentHome({ user, onOpenPortfolio, onBrowseJobs, onViewApplications, onOpenCareerAdvice, onLogout }) {
+export default function StudentHome({ user, onOpenPortfolio, onBrowseJobs, onViewApplications, onOpenCareerAdvice, onOpenKnowEdge, onLogout }) {
   return (
     <div className="home-page">
       <header className="home-nav">
         <div className="home-brand"><span className="home-mark">D</span><span>DevConnect</span></div>
         <div className="home-account" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <NotificationBell user={user} />
+          {onOpenKnowEdge && (
+            <button
+              type="button"
+              style={{
+                background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+                color: '#fff',
+                border: 'none',
+                padding: '7px 14px',
+                borderRadius: '6px',
+                cursor: 'pointer',
+                fontWeight: 800,
+                fontSize: '13px',
+                letterSpacing: '0.02em',
+                boxShadow: '0 4px 14px rgba(79, 70, 229, 0.35)'
+              }}
+              onClick={onOpenKnowEdge}
+            >
+              🧠 KnowEdge
+            </button>
+          )}
           {onOpenCareerAdvice && (
             <button
               type="button"
@@ -62,7 +82,22 @@ export default function StudentHome({ user, onOpenPortfolio, onBrowseJobs, onVie
             >
               AI Resume Parser <span>📄</span>
             </button>
-            {onOpenCareerAdvice && (
+            {onOpenKnowEdge && (
+              <button
+                className="home-cta"
+                type="button"
+                style={{
+                  background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+                  color: '#fff',
+                  fontWeight: 800,
+                  boxShadow: '0 6px 18px rgba(79, 70, 229, 0.35)'
+                }}
+                onClick={onOpenKnowEdge}
+              >
+                Enter KnowEdge <span>🧠</span>
+              </button>
+            )}
+          {onOpenCareerAdvice && (
               <button
                 className="home-cta"
                 type="button"
@@ -80,6 +115,16 @@ export default function StudentHome({ user, onOpenPortfolio, onBrowseJobs, onVie
                 onClick={onBrowseJobs}
               >
                 Browse Opportunities <span>-&gt;</span>
+              </button>
+            )}
+            {onOpenKnowEdge && (
+              <button
+                className="home-cta"
+                type="button"
+                style={{ background: '#3730a3', color: '#fff' }}
+                onClick={onOpenKnowEdge}
+              >
+                Enter KnowEdge <span>🧠</span>
               </button>
             )}
             {onViewApplications && (

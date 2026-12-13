@@ -382,4 +382,47 @@ describe('Milestone 2 - Student Profile System', () => {
       expect(res.body.message).toContain('Forbidden');
     });
   });
+
+  describe('Asynchronous Video Resume & AI Sentiment Analysis', () => {
+    it('uploads a 60s video pitch, analyzes transcript sentiment, and removes it cleanly', async () => {
+      const uploadRes = await request(app)
+        .post('/api/v1/students/video-resume')
+        .set('Authorization', `Bearer ${studentToken}`)
+        .field('durationSeconds', '14')
+        .field(
+          'transcript',
+          'Hello, I built scalable React and Node.js applications, led a student hackathon team, and solved real deployment bottlenecks. I am excited and confident to bring strong engineering impact.'
+        )
+        .attach('video', Buffer.from('fake-webm-video-bytes'), {
+          filename: 'pitch.webm',
+          contentType: 'video/webm'
+        });
+
+      expect(uploadRes.statusCode).toBe(200);
+      const { videoResume } = uploadRes.body.data;
+      expect(videoResume.url).toMatch(/^\/uploads\/videos\/pitch-.*\.webm$/);
+      expect(videoResume.durationSeconds).toBe(14);
+      expect(videoResume.sentiment.label).toBe('Enthusiastic & Confident');
+      expect(videoResume.sentiment.communicationScore).toBeGreaterThanOrEqual(75);
+      expect(videoResume.sentiment.confidenceScore).toBeGreaterThanOrEqual(80);
+      expect(videoResume.sentiment.fillerCount).toBe(0);
+
+      const delRes = await request(app)
+        .delete('/api/v1/students/video-resume')
+        .set('Authorization', `Bearer ${studentToken}`);
+      expect(delRes.statusCode).toBe(200);
+      expect(delRes.body.data.deleted).toBe(true);
+    });
+
+    it('rejects non-video files on /api/v1/students/video-resume', async () => {
+      const badRes = await request(app)
+        .post('/api/v1/students/video-resume')
+        .set('Authorization', `Bearer ${studentToken}`)
+        .attach('video', Buffer.from('not-a-video'), {
+          filename: 'notes.txt',
+          contentType: 'text/plain'
+        });
+      expect(badRes.statusCode).toBe(400);
+    });
+  });
 });

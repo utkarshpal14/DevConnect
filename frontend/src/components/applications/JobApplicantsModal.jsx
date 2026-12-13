@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { getJobApplicants, updateApplicationStatus } from '../../pages/student/applicationService.js';
 import { getJobMatchResults, matchCandidate } from '../../pages/recruiter/matchingService.js';
+import { getRecruiterKnowEdgeSessions, inviteToKnowEdge } from '../../services/knowedgeService.js';
 import ApplicationStatusBadge from './ApplicationStatusBadge.jsx';
 import CandidateMatchModal from './CandidateMatchModal.jsx';
+import VideoPitchPreview, { resolveMediaUrl } from '../video/VideoPitchPreview.jsx';
 
 export default function JobApplicantsModal({ job, isOpen, onClose }) {
   const [applicants, setApplicants] = useState([]);
@@ -15,6 +17,11 @@ export default function JobApplicantsModal({ job, isOpen, onClose }) {
   const [evaluatingStudentId, setEvaluatingStudentId] = useState(null);
   const [activeBreakdown, setActiveBreakdown] = useState(null);
   const [selectedStudent, setSelectedStudent] = useState(null);
+  const [selectedPitch, setSelectedPitch] = useState(null);
+  const [knowEdgeByApp, setKnowEdgeByApp] = useState({});
+  const [invitingAppId, setInvitingAppId] = useState(null);
+  const [onlyVideoPitch, setOnlyVideoPitch] = useState(false);
+  const [sortBy, setSortBy] = useState('default');
 
   useEffect(() => {
     if (isOpen && job?._id) {
@@ -27,13 +34,21 @@ export default function JobApplicantsModal({ job, isOpen, onClose }) {
       setLoading(true);
       setErrorMsg('');
 
-      // Fetch applicants and any pre-existing match results in parallel
-      const [applicantsData, existingMatches] = await Promise.all([
+      // Fetch applicants, pre-existing match results, and KnowEdge sessions in parallel
+      const [applicantsData, existingMatches, knowEdgeData] = await Promise.all([
         getJobApplicants(job._id),
-        getJobMatchResults(job._id).catch(() => [])
+        getJobMatchResults(job._id).catch(() => []),
+        getRecruiterKnowEdgeSessions(job._id).catch(() => ({ sessions: [] }))
       ]);
 
       setApplicants(applicantsData || []);
+
+      const keMap = {};
+      (knowEdgeData?.sessions || []).forEach((s) => {
+        const aId = s.applicationId?._id || s.applicationId;
+        if (aId) keMap[aId] = s;
+      });
+      setKnowEdgeByApp(keMap);
 
       // Build dictionary of studentId -> matchResult
       const matchMap = {};
@@ -74,6 +89,19 @@ export default function JobApplicantsModal({ job, isOpen, onClose }) {
     }
   };
 
+  const handleInviteKnowEdge = async (applicationId) => {
+    try {
+      setInvitingAppId(applicationId);
+      setErrorMsg('');
+      const session = await inviteToKnowEdge(applicationId);
+      setKnowEdgeByApp((prev) => ({ ...prev, [applicationId]: session }));
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to invite candidate to KnowEdge.');
+    } finally {
+      setInvitingAppId(null);
+    }
+  };
+
   const handleStatusChange = async (applicationId, newStatus) => {
     try {
       setUpdatingId(applicationId);
@@ -92,6 +120,23 @@ export default function JobApplicantsModal({ job, isOpen, onClose }) {
   if (!isOpen || !job) return null;
 
   const allowedStatuses = ['Applied', 'Under Review', 'Shortlisted', 'Selected', 'Rejected'];
+
+  const displayedApplicants = applicants
+    .filter((app) => !onlyVideoPitch || Boolean(knowEdgeByApp[app._id]?.videoPitch?.url))
+    .slice()
+    .sort((a, b) => {
+      if (sortBy === 'aiMatch') {
+        const sA = matchResults[a.studentId?._id || a.studentId]?.matchScore ?? -1;
+        const sB = matchResults[b.studentId?._id || b.studentId]?.matchScore ?? -1;
+        return sB - sA;
+      }
+      if (sortBy === 'communication') {
+        const cA = knowEdgeByApp[a._id]?.videoPitch?.sentiment?.communicationScore ?? -1;
+        const cB = knowEdgeByApp[b._id]?.videoPitch?.sentiment?.communicationScore ?? -1;
+        return cB - cA;
+      }
+      return 0;
+    });
 
   const getMatchScorePill = (match) => {
     if (!match) return null;
@@ -200,31 +245,61 @@ export default function JobApplicantsModal({ job, isOpen, onClose }) {
               </p>
             </div>
           ) : (
-            <div style={{ overflowX: 'auto', maxHeight: '440px' }}>
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 700, cursor: 'pointer', color: '#334155' }}>
+                  <input
+                    type="checkbox"
+                    checked={onlyVideoPitch}
+                    onChange={(e) => setOnlyVideoPitch(e.target.checked)}
+                  />
+                  🎥 Has KnowEdge Video Pitch ({applicants.filter((a) => knowEdgeByApp[a._id]?.videoPitch?.url).length})
+                </label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
+                  <span style={{ fontWeight: 600, color: '#475569' }}>Sort by:</span>
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', fontWeight: 600, background: '#fff' }}
+                  >
+                    <option value="default">Applied Date (Newest)</option>
+                    <option value="aiMatch">AI Match Score (High → Low)</option>
+                    <option value="communication">Video Communication Score (High → Low)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ overflowX: 'auto', maxHeight: '440px' }}>
               <table className="recruiter-jobs-table" style={{ width: '100%' }}>
                 <thead>
                   <tr>
                     <th>Candidate & Skills</th>
                     <th>AI Match</th>
-                    <th>Resume</th>
+                    <th>KnowEdge</th>
+                    <th>Resume &amp; Pitch</th>
                     <th>Applied</th>
                     <th>Status</th>
                     <th style={{ textAlign: 'right' }}>Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {applicants.map((app) => {
+                  {displayedApplicants.map((app) => {
                     const student = app.studentId || {};
                     const studentId = student._id || student;
                     const match = matchResults[studentId];
                     const isEvaluating = evaluatingStudentId === studentId;
+                    const knowEdgeSession = knowEdgeByApp[app._id];
+                    const isInviting = invitingAppId === app._id;
 
                     return (
                       <tr key={app._id}>
                         <td>
                           <button
                             type="button"
-                            onClick={() => setSelectedStudent(student)}
+                            onClick={() => {
+                              setSelectedStudent(student);
+                              setSelectedPitch(knowEdgeSession?.videoPitch || null);
+                            }}
                             style={{
                               background: 'none',
                               border: 'none',
@@ -295,23 +370,91 @@ export default function JobApplicantsModal({ job, isOpen, onClose }) {
                           )}
                         </td>
 
+                        {/* KnowEdge Column */}
                         <td>
-                          {student.resumeUrl ? (
-                            <a
-                              href={student.resumeUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
+                          {knowEdgeSession ? (
+                            <span
                               style={{
-                                color: 'var(--app-teal, #1e6353)',
-                                fontWeight: 700,
-                                fontSize: '12px'
+                                background: knowEdgeSession.status === 'Evaluated'
+                                  ? 'linear-gradient(135deg, #059669, #047857)'
+                                  : 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+                                color: '#fff',
+                                border: 'none',
+                                padding: '4px 10px',
+                                borderRadius: '20px',
+                                fontSize: '11px',
+                                fontWeight: 800,
+                                display: 'inline-block',
+                                boxShadow: '0 2px 8px rgba(79, 70, 229, 0.25)'
+                              }}
+                              title={`Room: ${knowEdgeSession.roomCode}`}
+                            >
+                              {typeof knowEdgeSession.score === 'number'
+                                ? `🧠 ${knowEdgeSession.score}/100`
+                                : `🧠 ${knowEdgeSession.status}`}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isInviting || app.status === 'Withdrawn'}
+                              onClick={() => handleInviteKnowEdge(app._id)}
+                              style={{
+                                background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+                                color: '#fff',
+                                border: 'none',
+                                padding: '4px 10px',
+                                borderRadius: '6px',
+                                fontSize: '11px',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                                boxShadow: '0 2px 8px rgba(79, 70, 229, 0.28)'
                               }}
                             >
-                              📄 Resume
-                            </a>
-                          ) : (
-                            <span style={{ fontSize: '12px', color: '#94a3b8' }}>None</span>
+                              {isInviting ? 'Inviting...' : '🧠 + KnowEdge'}
+                            </button>
                           )}
+                        </td>
+
+                        <td>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                            {student.resumeUrl ? (
+                              <a
+                                href={resolveMediaUrl(student.resumeUrl)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{
+                                  color: 'var(--app-teal, #1e6353)',
+                                  fontWeight: 700,
+                                  fontSize: '12px'
+                                }}
+                              >
+                                📄 Resume
+                              </a>
+                            ) : (
+                              <span style={{ fontSize: '12px', color: '#94a3b8' }}>No PDF</span>
+                            )}
+                            {knowEdgeSession?.videoPitch?.url && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedStudent(student);
+                                  setSelectedPitch(knowEdgeSession.videoPitch);
+                                }}
+                                style={{
+                                  background: '#eef2ff',
+                                  color: '#3730a3',
+                                  border: '1px solid #c7d2fe',
+                                  padding: '2px 7px',
+                                  borderRadius: '6px',
+                                  fontSize: '11px',
+                                  fontWeight: 800,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                🎥 Pitch{typeof knowEdgeSession.videoPitch?.sentiment?.communicationScore === 'number' ? ` (${knowEdgeSession.videoPitch.sentiment.communicationScore}%)` : ''}
+                              </button>
+                            )}
+                          </div>
                         </td>
 
                         <td style={{ font: '500 12px "DM Mono", monospace' }}>
@@ -349,7 +492,8 @@ export default function JobApplicantsModal({ job, isOpen, onClose }) {
                   })}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -414,6 +558,12 @@ export default function JobApplicantsModal({ job, isOpen, onClose }) {
                 ✕
               </button>
             </div>
+
+            {selectedPitch?.url && (
+              <div style={{ marginBottom: '16px' }}>
+                <VideoPitchPreview videoResume={selectedPitch} compact />
+              </div>
+            )}
 
             {selectedStudent.bio && (
               <div style={{ marginBottom: '16px' }}>

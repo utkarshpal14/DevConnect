@@ -9,7 +9,7 @@ const {
 } = require('./students.validator');
 const authenticate = require('../../middlewares/auth.middleware');
 const authorizeRoles = require('../../middlewares/role.middleware');
-const { uploadResume } = require('../../middlewares/upload.middleware');
+const { uploadResume, uploadVideoResume } = require('../../middlewares/upload.middleware');
 
 const router = express.Router();
 
@@ -118,6 +118,10 @@ router.put('/profile', validateProfile, (req, res, next) => studentsController.c
 
 // Resume upload
 router.post('/resume', uploadResume.single('resume'), (req, res, next) => studentsController.uploadResume(req, res, next));
+
+// Video resume upload & removal
+router.post('/video-resume', uploadVideoResume.single('video'), (req, res, next) => studentsController.uploadVideoResume(req, res, next));
+router.delete('/video-resume', (req, res, next) => studentsController.deleteVideoResume(req, res, next));
 
 // Skills management
 router.post('/skills', validateSkill, (req, res, next) => studentsController.addSkill(req, res, next));

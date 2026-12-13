@@ -46,6 +46,33 @@ class StudentsController {
   }
 
   /**
+   * POST /api/v1/students/video-resume
+   */
+  async uploadVideoResume(req, res, next) {
+    try {
+      const result = await studentsService.uploadVideoResume(req.user._id, req.file, {
+        transcript: req.body?.transcript,
+        durationSeconds: req.body?.durationSeconds
+      });
+      return successResponse(res, 200, 'Video resume uploaded and analyzed', result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * DELETE /api/v1/students/video-resume
+   */
+  async deleteVideoResume(req, res, next) {
+    try {
+      const result = await studentsService.deleteVideoResume(req.user._id);
+      return successResponse(res, 200, 'Video resume deleted successfully', result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * POST /api/v1/students/skills
    */
   async addSkill(req, res, next) {

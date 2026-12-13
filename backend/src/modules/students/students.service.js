@@ -1,4 +1,7 @@
+const fs = require('fs');
+const path = require('path');
 const studentsRepository = require('./students.repository');
+const { analyzePitch } = require('../../services/pitchAnalysis.service');
 
 class StudentsService {
   /**
@@ -65,6 +68,51 @@ class StudentsService {
     return {
       resumeUrl
     };
+  }
+
+  /**
+   * Upload 60s video resume, run AI sentiment analysis, and store on profile
+   */
+  async uploadVideoResume(userId, file, { transcript = '', durationSeconds = 0 } = {}) {
+    if (!file) {
+      const error = new Error('Video file is required');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const existing = await this.getProfile(userId);
+    if (existing?.videoResume?.url && existing.videoResume.url.startsWith('/uploads/videos/')) {
+      const oldPath = path.resolve(__dirname, '../../..', existing.videoResume.url.replace(/^\//, ''));
+      fs.unlink(oldPath, () => {});
+    }
+
+    const url = `/uploads/videos/${file.filename}`;
+    const parsedDuration = Math.min(Math.max(Number(durationSeconds) || 0, 0), 65);
+    const sentiment = analyzePitch({ transcript, durationSeconds: parsedDuration });
+
+    const videoResume = {
+      url,
+      durationSeconds: parsedDuration,
+      transcript: String(transcript || '').trim(),
+      sentiment,
+      recordedAt: new Date()
+    };
+
+    await this.createOrUpdateProfile(userId, { videoResume });
+    return { videoResume };
+  }
+
+  /**
+   * Remove saved video resume from profile and disk
+   */
+  async deleteVideoResume(userId) {
+    const existing = await this.getProfile(userId);
+    if (existing?.videoResume?.url && existing.videoResume.url.startsWith('/uploads/videos/')) {
+      const oldPath = path.resolve(__dirname, '../../..', existing.videoResume.url.replace(/^\//, ''));
+      fs.unlink(oldPath, () => {});
+    }
+    await this.createOrUpdateProfile(userId, { videoResume: null });
+    return { deleted: true };
   }
 
   /**

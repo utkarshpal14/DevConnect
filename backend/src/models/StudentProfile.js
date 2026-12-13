@@ -103,6 +103,24 @@ const codingProfileSchema = new mongoose.Schema({
   lastSyncedAt: Date, lastAttemptAt: Date
 }, { _id: false });
 
+const videoResumeSchema = new mongoose.Schema(
+  {
+    url: { type: String, trim: true },
+    durationSeconds: { type: Number, min: 0, max: 65, default: 0 },
+    transcript: { type: String, trim: true, default: '' },
+    sentiment: {
+      label: { type: String, trim: true, default: '' },
+      confidenceScore: { type: Number, min: 0, max: 100, default: null },
+      communicationScore: { type: Number, min: 0, max: 100, default: null },
+      speakingPaceWpm: { type: Number, min: 0, default: 0 },
+      fillerCount: { type: Number, min: 0, default: 0 },
+      highlights: [{ type: String, trim: true }]
+    },
+    recordedAt: { type: Date }
+  },
+  { _id: false }
+);
+
 const studentProfileSchema = new mongoose.Schema(
   {
     userId: {
@@ -130,6 +148,10 @@ const studentProfileSchema = new mongoose.Schema(
     resumeUrl: {
       type: String,
       trim: true
+    },
+    videoResume: {
+      type: videoResumeSchema,
+      default: null
     },
     githubUrl: {
       type: String,

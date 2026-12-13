@@ -5,7 +5,7 @@ import ApplicationStatusBadge from '../../components/applications/ApplicationSta
 import NotificationBell from '../../components/notifications/NotificationBell.jsx';
 import { getMyApplications, withdrawApplication } from './applicationService.js';
 
-export default function StudentApplications({ user, onBack, onBrowseJobs, onOpenPortfolio, onOpenCareerAdvice, onLogout }) {
+export default function StudentApplications({ user, onBack, onBrowseJobs, onOpenPortfolio, onOpenCareerAdvice, onOpenKnowEdge, onLogout }) {
   const [applications, setApplications] = useState([]);
   const [selectedApp, setSelectedApp] = useState(null);
   const [activeTab, setActiveTab] = useState('all'); // 'all' | 'active' | 'shortlisted' | 'selected' | 'archived'
@@ -114,6 +114,22 @@ export default function StudentApplications({ user, onBack, onBrowseJobs, onOpen
 
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
             <NotificationBell user={user} />
+            {onOpenKnowEdge && (
+              <button
+                type="button"
+                className="app-back-btn"
+                style={{
+                  background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+                  color: '#fff',
+                  border: 'none',
+                  fontWeight: 800,
+                  boxShadow: '0 4px 14px rgba(79, 70, 229, 0.35)'
+                }}
+                onClick={onOpenKnowEdge}
+              >
+                🧠 KnowEdge
+              </button>
+            )}
             {onOpenCareerAdvice && (
               <button
                 type="button"
