@@ -367,13 +367,31 @@ export default function JobApplicantsModal({ job, isOpen, onClose }) {
       {/* Full Student Profile Modal */}
       {selectedStudent && (
         <div
-          className="modal-overlay"
-          style={{ zIndex: 1100 }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.65)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1100,
+            padding: '16px'
+          }}
           onClick={() => setSelectedStudent(null)}
         >
           <div
-            className="modal-content"
-            style={{ maxWidth: '680px', width: '92%', maxHeight: '85vh', overflowY: 'auto', padding: '24px' }}
+            style={{
+              background: '#ffffff',
+              color: '#0f172a',
+              borderRadius: '14px',
+              boxShadow: '0 24px 60px rgba(15, 23, 42, 0.35)',
+              maxWidth: '680px',
+              width: '100%',
+              maxHeight: '85vh',
+              overflowY: 'auto',
+              padding: '24px'
+            }}
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}>
