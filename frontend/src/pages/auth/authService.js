@@ -7,8 +7,9 @@
  */
 
 // ── Configuration ──
-// Base API URL — uses const (ES6)
-const API_BASE_URL = 'http://localhost:5000/api/v1';
+// Base API URL — works dynamically on both localhost and public production servers
+const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '');
+const API_BASE_URL = `${API_BASE}/api/v1`;
 
 // ── Generic Request Helper ──
 
@@ -90,6 +91,43 @@ const loginUser = async (credentials) => {
 };
 
 /**
+ * Step 1 of OTP Login: verify credentials and send 6-digit OTP email.
+ * @param {{ email, password }} credentials
+ * @returns {Promise<Object>}
+ */
+const requestLoginOtp = async (credentials) => {
+  const { email, password } = credentials;
+  return await apiRequest('/auth/login-otp', 'POST', { email, password });
+};
+
+/**
+ * Step 2 of OTP Login: verify 6-digit OTP and retrieve JWT token.
+ * @param {{ email, otp }} payload
+ * @returns {Promise<Object>}
+ */
+const verifyLoginOtp = async ({ email, otp }) => {
+  return await apiRequest('/auth/verify-otp', 'POST', { email, otp });
+};
+
+/**
+ * Step 1 of Forgot Password: request 6-digit reset OTP email.
+ * @param {{ email }} payload
+ * @returns {Promise<Object>}
+ */
+const requestPasswordReset = async ({ email }) => {
+  return await apiRequest('/auth/forgot-password', 'POST', { email });
+};
+
+/**
+ * Step 2 of Forgot Password: verify reset OTP and set new password.
+ * @param {{ email, otp, newPassword }} payload
+ * @returns {Promise<Object>}
+ */
+const resetPassword = async ({ email, otp, newPassword }) => {
+  return await apiRequest('/auth/reset-password', 'POST', { email, otp, newPassword });
+};
+
+/**
  * Get the current authenticated user.
  * Topics: Fetch with Authorization header, Promises
  *
@@ -153,7 +191,7 @@ const getErrorMessage = (err) => {
 
   switch (status) {
     case 400: return err.message || 'Invalid input. Please check your details.';
-    case 401: return 'Incorrect email or password.';
+    case 401: return err.message || 'Incorrect email or password.';
     case 409: return 'An account with this email already exists.';
     case 422: return 'Validation failed. Please review the form.';
     case 500: return 'Server error. Please try again later.';
@@ -165,6 +203,10 @@ const getErrorMessage = (err) => {
 export {
   registerUser,
   loginUser,
+  requestLoginOtp,
+  verifyLoginOtp,
+  requestPasswordReset,
+  resetPassword,
   getCurrentUser,
   registerUserWithPromise,
   loginUserWithCallback,

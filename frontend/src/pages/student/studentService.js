@@ -1,6 +1,7 @@
 import { getToken } from '../auth/storage.js';
 
-const API_BASE_URL = 'http://localhost:5000/api/v1';
+const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '');
+const API_BASE_URL = `${API_BASE}/api/v1`;
 
 const request = async (endpoint, options = {}) => {
   const token = getToken();
@@ -69,3 +70,8 @@ export const uploadResume = (file) => {
   formData.append('resume', file);
   return request('/students/resume', { method: 'POST', body: formData });
 };
+export const getCodingProfiles = () => request('/students/coding-profiles');
+
+export const saveCodingProfiles = (profiles) => request('/students/coding-profiles', { method: 'PUT', body: JSON.stringify(profiles) });
+
+export const syncCodingProfiles = () => request('/students/coding-profiles/sync', { method: 'POST' });

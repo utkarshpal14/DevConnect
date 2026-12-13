@@ -32,6 +32,18 @@ const userSchema = new mongoose.Schema(
     isActive: {
       type: Boolean,
       default: true
+    },
+    loginOtpHash: {
+      type: String,
+      default: null
+    },
+    loginOtpExpiresAt: {
+      type: Date,
+      default: null
+    },
+    loginOtpAttempts: {
+      type: Number,
+      default: 0
     }
   },
   {
@@ -39,6 +51,9 @@ const userSchema = new mongoose.Schema(
     toJSON: {
       transform: (doc, ret) => {
         delete ret.passwordHash;
+        delete ret.loginOtpHash;
+        delete ret.loginOtpExpiresAt;
+        delete ret.loginOtpAttempts;
         delete ret.__v;
         return ret;
       }
