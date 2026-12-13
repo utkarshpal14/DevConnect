@@ -115,7 +115,7 @@ class ApplicationsService {
       throw error;
     }
     return Application.find({ jobId })
-      .populate('studentId', 'userId headline skills resumeUrl')
+      .populate('studentId', 'userId headline skills resumeUrl videoResume')
       .sort({ appliedAt: -1 });
   }
 

@@ -3,6 +3,7 @@ import './recruiter.css';
 import CompanyProfile from './CompanyProfile.jsx';
 import JobFormModal from './JobFormModal.jsx';
 import JobApplicantsModal from '../../components/applications/JobApplicantsModal.jsx';
+import KnowEdgeTab from './KnowEdgeTab.jsx';
 import NotificationBell from '../../components/notifications/NotificationBell.jsx';
 import {
   getRecruiterProfile,
@@ -115,6 +116,21 @@ export default function RecruiterDashboard({ user, onLogout, onBrowseJobs }) {
           </div>
           <div className="recruiter-nav-actions" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <NotificationBell user={user} />
+            <button
+              type="button"
+              className="btn-action-sm"
+              style={{
+                background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+                color: '#fff',
+                border: 'none',
+                fontWeight: 800,
+                padding: '7px 14px',
+                boxShadow: '0 4px 14px rgba(79, 70, 229, 0.35)'
+              }}
+              onClick={() => setActiveTab('knowedge')}
+            >
+              🧠 KnowEdge
+            </button>
             {onBrowseJobs && (
               <button
                 type="button"
@@ -181,6 +197,23 @@ export default function RecruiterDashboard({ user, onLogout, onBrowseJobs }) {
             onClick={() => setActiveTab('profile')}
           >
             Company Profile
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === 'knowedge' ? 'active' : ''}`}
+            style={{
+              fontWeight: 800,
+              background: activeTab === 'knowedge'
+                ? 'linear-gradient(135deg, #4f46e5, #7c3aed)'
+                : '#eef2ff',
+              color: activeTab === 'knowedge' ? '#fff' : '#3730a3',
+              border: '1px solid #c7d2fe',
+              borderRadius: '8px',
+              boxShadow: activeTab === 'knowedge' ? '0 4px 14px rgba(79, 70, 229, 0.3)' : 'none'
+            }}
+            onClick={() => setActiveTab('knowedge')}
+          >
+            🧠 KnowEdge
           </button>
         </nav>
 
@@ -315,6 +348,15 @@ export default function RecruiterDashboard({ user, onLogout, onBrowseJobs }) {
           <CompanyProfile
             onProfileUpdated={(updated) => {
               setProfile(updated);
+            }}
+          />
+        )}
+
+        {activeTab === 'knowedge' && (
+          <KnowEdgeTab
+            jobs={jobs}
+            onJobConfigUpdated={(jobId, knowEdgeConfig) => {
+              setJobs((prev) => prev.map((j) => (j._id === jobId ? { ...j, knowEdgeConfig } : j)));
             }}
           />
         )}

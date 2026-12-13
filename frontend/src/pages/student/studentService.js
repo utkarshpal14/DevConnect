@@ -70,6 +70,16 @@ export const uploadResume = (file) => {
   formData.append('resume', file);
   return request('/students/resume', { method: 'POST', body: formData });
 };
+
+export const uploadVideoResume = (fileOrBlob, { transcript = '', durationSeconds = 0, filename = 'elevator-pitch.webm' } = {}) => {
+  const formData = new FormData();
+  formData.append('video', fileOrBlob, fileOrBlob.name || filename);
+  formData.append('transcript', transcript);
+  formData.append('durationSeconds', String(durationSeconds));
+  return request('/students/video-resume', { method: 'POST', body: formData });
+};
+
+export const deleteVideoResume = () => request('/students/video-resume', { method: 'DELETE' });
 export const getCodingProfiles = () => request('/students/coding-profiles');
 
 export const saveCodingProfiles = (profiles) => request('/students/coding-profiles', { method: 'PUT', body: JSON.stringify(profiles) });
