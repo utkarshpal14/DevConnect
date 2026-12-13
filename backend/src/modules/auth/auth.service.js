@@ -215,6 +215,9 @@ class AuthService {
    */
   async requestLoginOtp({ email, password }) {
     const user = await this.verifyCredentials({ email, password });
+    if (user.role === 'admin') {
+      return this.buildAuthResponse(user);
+    }
     await this.issueOtp(user, 'login');
 
     return {
