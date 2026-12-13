@@ -30,7 +30,36 @@ const jobSchema = new mongoose.Schema(
     experienceLevel: { type: String, trim: true },
     salaryRange: { type: String, trim: true },
     applicationDeadline: { type: Date },
-    status: { type: String, enum: ['Open', 'Closed', 'Draft'], default: 'Open', index: true }
+    status: { type: String, enum: ['Open', 'Closed', 'Draft'], default: 'Open', index: true },
+    knowEdgeConfig: {
+      title: { type: String, trim: true, default: 'KnowEdge Evaluation' },
+      deadline: { type: Date, default: null },
+      enabledSections: {
+        type: [String],
+        enum: ['video_pitch', 'technical_quiz', 'coding_challenge', 'qa_round'],
+        default: ['video_pitch']
+      },
+      sections: [
+        {
+          key: {
+            type: String,
+            enum: ['video_pitch', 'technical_quiz', 'coding_challenge', 'qa_round'],
+            required: true
+          },
+          title: { type: String, trim: true, required: true },
+          enabled: { type: Boolean, default: true },
+          allowRetake: { type: Boolean, default: false },
+          questionsToShow: { type: Number, min: 1, max: 50, default: 1 },
+          questionPool: [
+            {
+              prompt: { type: String, trim: true, required: true },
+              options: [{ type: String, trim: true }],
+              correctOptionIndex: { type: Number, min: 0, default: 0 }
+            }
+          ]
+        }
+      ]
+    }
   },
   { timestamps: true, collection: 'jobs' }
 );

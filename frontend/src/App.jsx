@@ -4,6 +4,7 @@ import Register from './pages/auth/Register.jsx';
 import StudentHome from './pages/student/StudentHome.jsx';
 import StudentPortfolio from './pages/student/StudentPortfolio.jsx';
 import StudentApplications from './pages/student/StudentApplications.jsx';
+import StudentKnowEdge from './pages/student/StudentKnowEdge.jsx';
 import CareerAdvice from './pages/student/CareerAdvice.jsx';
 import RecruiterDashboard from './pages/recruiter/RecruiterDashboard.jsx';
 import JobsPortal from './pages/common/JobsPortal.jsx';
@@ -21,7 +22,7 @@ export default function App() {
       if (user) {
         setCurrentUser(user);
         const hash = window.location.hash.replace('#', '');
-        const validViews = ['home', 'portfolio', 'jobs', 'applications', 'career'];
+        const validViews = ['home', 'portfolio', 'jobs', 'applications', 'career', 'knowedge'];
         if (hash && validViews.includes(hash)) {
           setView(hash);
         } else {
@@ -106,6 +107,17 @@ export default function App() {
         />
       );
     }
+    if (view === 'knowedge') {
+      return (
+        <StudentKnowEdge
+          user={currentUser}
+          onBack={() => navigateTo('home')}
+          onViewApplications={() => navigateTo('applications')}
+          onBrowseJobs={() => navigateTo('jobs')}
+          onLogout={handleLogout}
+        />
+      );
+    }
     if (view === 'applications') {
       return (
         <StudentApplications
@@ -114,6 +126,7 @@ export default function App() {
           onBrowseJobs={() => navigateTo('jobs')}
           onOpenPortfolio={() => navigateTo('portfolio')}
           onOpenCareerAdvice={() => navigateTo('career')}
+          onOpenKnowEdge={() => navigateTo('knowedge')}
           onLogout={handleLogout}
         />
       );
@@ -138,6 +151,7 @@ export default function App() {
         onOpenCareerAdvice={() => navigateTo('career')}
         onBrowseJobs={() => navigateTo('jobs')}
         onViewApplications={() => navigateTo('applications')}
+        onOpenKnowEdge={() => navigateTo('knowedge')}
         onLogout={handleLogout}
       />
     );
