@@ -37,6 +37,24 @@ export async function fetchAdminUsers({ page = 1, limit = 20, role = '', search 
   return handleResponse(res);
 }
 
+export async function createAdminUser(payload) {
+  const res = await fetch(`${API_BASE}/api/v1/admin/users`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload)
+  });
+  return handleResponse(res);
+}
+
+export async function updateAdminUser(userId, payload) {
+  const res = await fetch(`${API_BASE}/api/v1/admin/users/${userId}`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload)
+  });
+  return handleResponse(res);
+}
+
 export async function toggleUserStatus(userId) {
   const res = await fetch(`${API_BASE}/api/v1/admin/users/${userId}/toggle`, {
     method: 'PATCH',

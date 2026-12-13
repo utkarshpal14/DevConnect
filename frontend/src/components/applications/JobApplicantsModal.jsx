@@ -14,6 +14,7 @@ export default function JobApplicantsModal({ job, isOpen, onClose }) {
   const [matchResults, setMatchResults] = useState({});
   const [evaluatingStudentId, setEvaluatingStudentId] = useState(null);
   const [activeBreakdown, setActiveBreakdown] = useState(null);
+  const [selectedStudent, setSelectedStudent] = useState(null);
 
   useEffect(() => {
     if (isOpen && job?._id) {
@@ -221,7 +222,27 @@ export default function JobApplicantsModal({ job, isOpen, onClose }) {
                     return (
                       <tr key={app._id}>
                         <td>
-                          <strong>{student.headline || 'Student Developer'}</strong>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedStudent(student)}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              padding: 0,
+                              textAlign: 'left',
+                              cursor: 'pointer',
+                              color: '#0f172a'
+                            }}
+                          >
+                            <strong style={{ textDecoration: 'underline', textUnderlineOffset: '3px' }}>
+                              {student.userId?.fullName || student.headline || 'Student Developer'}
+                            </strong>
+                          </button>
+                          {student.userId?.fullName && student.headline && (
+                            <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px' }}>
+                              {student.headline}
+                            </div>
+                          )}
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
                             {(student.skills || []).slice(0, 4).map((sk) => (
                               <span
@@ -341,6 +362,150 @@ export default function JobApplicantsModal({ job, isOpen, onClose }) {
           matchData={activeBreakdown.matchData}
           candidateHeadline={activeBreakdown.headline}
         />
+      )}
+
+      {/* Full Student Profile Modal */}
+      {selectedStudent && (
+        <div
+          className="modal-overlay"
+          style={{ zIndex: 1100 }}
+          onClick={() => setSelectedStudent(null)}
+        >
+          <div
+            className="modal-content"
+            style={{ maxWidth: '680px', width: '92%', maxHeight: '85vh', overflowY: 'auto', padding: '24px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: '20px' }}>
+                  {selectedStudent.userId?.fullName || selectedStudent.headline || 'Student Profile'}
+                </h2>
+                {selectedStudent.headline && (
+                  <p style={{ margin: '4px 0 0', color: '#475569', fontSize: '14px' }}>{selectedStudent.headline}</p>
+                )}
+                {selectedStudent.userId?.email && (
+                  <p style={{ margin: '2px 0 0', color: '#64748b', fontSize: '13px' }}>{selectedStudent.userId.email}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedStudent(null)}
+                style={{ background: 'none', border: 'none', fontSize: '18px', cursor: 'pointer', color: '#64748b' }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {selectedStudent.bio && (
+              <div style={{ marginBottom: '16px' }}>
+                <strong style={{ fontSize: '13px', color: '#334155' }}>About</strong>
+                <p style={{ margin: '4px 0 0', fontSize: '14px', color: '#1e293b', lineHeight: 1.5 }}>{selectedStudent.bio}</p>
+              </div>
+            )}
+
+            {/* Links */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '16px' }}>
+              {[
+                { label: 'GitHub', url: selectedStudent.githubUrl },
+                { label: 'LeetCode', url: selectedStudent.leetcodeUrl },
+                { label: 'LinkedIn', url: selectedStudent.linkedinUrl },
+                { label: 'Portfolio', url: selectedStudent.portfolioUrl },
+                { label: 'Resume', url: selectedStudent.resumeUrl }
+              ]
+                .filter((item) => item.url)
+                .map((item) => (
+                  <a
+                    key={item.label}
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: '6px',
+                      background: '#f0fdf4',
+                      border: '1px solid #bbf7d0',
+                      color: '#166534',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      textDecoration: 'none'
+                    }}
+                  >
+                    {item.label} ↗
+                  </a>
+                ))}
+            </div>
+
+            {/* Skills */}
+            {(selectedStudent.skills || []).length > 0 && (
+              <div style={{ marginBottom: '16px' }}>
+                <strong style={{ fontSize: '13px', color: '#334155' }}>Skills</strong>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '6px' }}>
+                  {selectedStudent.skills.map((sk) => (
+                    <span
+                      key={sk}
+                      style={{
+                        background: '#f1f5f9',
+                        border: '1px solid #cbd5e1',
+                        padding: '3px 8px',
+                        borderRadius: '5px',
+                        fontSize: '12px'
+                      }}
+                    >
+                      {sk}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Education */}
+            {(selectedStudent.education || []).length > 0 && (
+              <div style={{ marginBottom: '16px' }}>
+                <strong style={{ fontSize: '13px', color: '#334155' }}>Education</strong>
+                {selectedStudent.education.map((edu, idx) => (
+                  <div key={idx} style={{ marginTop: '6px', padding: '8px 10px', background: '#f8fafc', borderRadius: '6px', fontSize: '13px' }}>
+                    <strong>{edu.degree || 'Degree'}</strong> {edu.institution ? `— ${edu.institution}` : ''}
+                    {(edu.graduationYear || edu.cgpa) && (
+                      <div style={{ color: '#64748b', fontSize: '12px', marginTop: '2px' }}>
+                        {edu.graduationYear ? `Class of ${edu.graduationYear}` : ''} {edu.cgpa ? `• CGPA: ${edu.cgpa}` : ''}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Projects */}
+            {(selectedStudent.projects || []).length > 0 && (
+              <div style={{ marginBottom: '16px' }}>
+                <strong style={{ fontSize: '13px', color: '#334155' }}>Projects</strong>
+                {selectedStudent.projects.map((proj, idx) => (
+                  <div key={idx} style={{ marginTop: '6px', padding: '8px 10px', background: '#f8fafc', borderRadius: '6px', fontSize: '13px' }}>
+                    <strong>{proj.title}</strong>
+                    {proj.description && <p style={{ margin: '4px 0', color: '#475569', fontSize: '12px' }}>{proj.description}</p>}
+                    <div style={{ display: 'flex', gap: '10px', fontSize: '12px' }}>
+                      {proj.repoUrl && <a href={proj.repoUrl} target="_blank" rel="noopener noreferrer">Repo ↗</a>}
+                      {proj.liveUrl && <a href={proj.liveUrl} target="_blank" rel="noopener noreferrer">Live ↗</a>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Certifications */}
+            {(selectedStudent.certifications || []).length > 0 && (
+              <div>
+                <strong style={{ fontSize: '13px', color: '#334155' }}>Certifications</strong>
+                {selectedStudent.certifications.map((cert, idx) => (
+                  <div key={idx} style={{ marginTop: '6px', padding: '8px 10px', background: '#f8fafc', borderRadius: '6px', fontSize: '13px' }}>
+                    <strong>{cert.name}</strong> {cert.issuer ? `— ${cert.issuer}` : ''}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </>
   );

@@ -8,6 +8,7 @@
  * GET  /api/v1/admin/audit-logs  - System audit log viewer (paginated)
  */
 
+const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const StudentProfile = require('../models/StudentProfile');
 const Job = require('../models/Job');
@@ -229,9 +230,173 @@ const getAuditLogs = async (req, res, next) => {
   }
 };
 
+// ──────────────────────────────────────────────
+// POST /api/v1/admin/users
+// ──────────────────────────────────────────────
+const createUser = async (req, res, next) => {
+  try {
+    const { fullName, email, password, role = 'student', isActive = true } = req.body;
+
+    if (!fullName || !email || !password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Full name, email, and password are required'
+      });
+    }
+
+    if (!['student', 'recruiter', 'admin'].includes(role)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid role. Must be student, recruiter, or admin'
+      });
+    }
+
+    if (String(password).length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password must be at least 6 characters'
+      });
+    }
+
+    const normalizedEmail = String(email).toLowerCase().trim();
+    const existing = await User.findOne({ email: normalizedEmail });
+    if (existing) {
+      return res.status(409).json({
+        success: false,
+        message: 'A user with this email already exists'
+      });
+    }
+
+    const passwordHash = await bcrypt.hash(String(password), 10);
+    const user = await User.create({
+      fullName: String(fullName).trim(),
+      email: normalizedEmail,
+      passwordHash,
+      role,
+      isActive: Boolean(isActive)
+    });
+
+    await AuditLog.create({
+      actorId: req.user.id,
+      action: 'USER_CREATED',
+      targetType: 'User',
+      targetId: user._id,
+      metadata: {
+        targetEmail: user.email,
+        role: user.role,
+        isActive: user.isActive
+      }
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: `User ${user.email} created successfully`,
+      data: user
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// ──────────────────────────────────────────────
+// PATCH /api/v1/admin/users/:id
+// ──────────────────────────────────────────────
+const updateUser = async (req, res, next) => {
+  try {
+    const { fullName, email, role, isActive, password } = req.body;
+    const user = await User.findById(req.params.id);
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found'
+      });
+    }
+
+    if (role !== undefined) {
+      if (!['student', 'recruiter', 'admin'].includes(role)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid role. Must be student, recruiter, or admin'
+        });
+      }
+      if (user._id.toString() === req.user.id && role !== 'admin') {
+        return res.status(400).json({
+          success: false,
+          message: 'You cannot demote your own admin account'
+        });
+      }
+      user.role = role;
+    }
+
+    if (isActive !== undefined) {
+      if (user._id.toString() === req.user.id && isActive === false) {
+        return res.status(400).json({
+          success: false,
+          message: 'You cannot disable your own admin account'
+        });
+      }
+      user.isActive = Boolean(isActive);
+    }
+
+    if (fullName !== undefined && String(fullName).trim()) {
+      user.fullName = String(fullName).trim();
+    }
+
+    if (email !== undefined && String(email).trim()) {
+      const normalizedEmail = String(email).toLowerCase().trim();
+      if (normalizedEmail !== user.email) {
+        const duplicate = await User.findOne({ email: normalizedEmail, _id: { $ne: user._id } });
+        if (duplicate) {
+          return res.status(409).json({
+            success: false,
+            message: 'Another user with this email already exists'
+          });
+        }
+        user.email = normalizedEmail;
+      }
+    }
+
+    if (password !== undefined && String(password).length > 0) {
+      if (String(password).length < 6) {
+        return res.status(400).json({
+          success: false,
+          message: 'Password must be at least 6 characters'
+        });
+      }
+      user.passwordHash = await bcrypt.hash(String(password), 10);
+    }
+
+    await user.save();
+
+    await AuditLog.create({
+      actorId: req.user.id,
+      action: 'USER_UPDATED',
+      targetType: 'User',
+      targetId: user._id,
+      metadata: {
+        targetEmail: user.email,
+        role: user.role,
+        isActive: user.isActive,
+        passwordReset: Boolean(password)
+      }
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: `User ${user.email} updated successfully`,
+      data: user
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
 module.exports = {
   getDashboard,
   getUsers,
+  createUser,
+  updateUser,
   toggleUserStatus,
   getAuditLogs
 };

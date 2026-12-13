@@ -12,6 +12,8 @@ import NotificationBell from '../../components/notifications/NotificationBell.js
 import {
   fetchAdminDashboard,
   fetchAdminUsers,
+  createAdminUser,
+  updateAdminUser,
   toggleUserStatus,
   fetchAuditLogs
 } from '../../services/adminService.js';
@@ -66,6 +68,82 @@ export default function AdminDashboard({ user, onBrowseJobs, onLogout }) {
   const [userPage, setUserPage] = useState(1);
   const [userPagination, setUserPagination] = useState(null);
   const [togglingId, setTogglingId] = useState(null);
+  const [userModal, setUserModal] = useState({
+    open: false,
+    mode: 'create',
+    userId: null,
+    fullName: '',
+    email: '',
+    role: 'student',
+    password: '',
+    isActive: true,
+    saving: false,
+    error: ''
+  });
+
+  const openCreateModal = () => {
+    setUserModal({
+      open: true,
+      mode: 'create',
+      userId: null,
+      fullName: '',
+      email: '',
+      role: 'student',
+      password: '',
+      isActive: true,
+      saving: false,
+      error: ''
+    });
+  };
+
+  const openEditModal = (u) => {
+    setUserModal({
+      open: true,
+      mode: 'edit',
+      userId: u._id,
+      fullName: u.fullName || '',
+      email: u.email || '',
+      role: u.role || 'student',
+      password: '',
+      isActive: u.isActive !== false,
+      saving: false,
+      error: ''
+    });
+  };
+
+  const closeUserModal = () => {
+    setUserModal(prev => ({ ...prev, open: false, error: '' }));
+  };
+
+  const handleSaveUser = async (e) => {
+    e.preventDefault();
+    setUserModal(prev => ({ ...prev, saving: true, error: '' }));
+    try {
+      if (userModal.mode === 'create') {
+        await createAdminUser({
+          fullName: userModal.fullName.trim(),
+          email: userModal.email.trim(),
+          role: userModal.role,
+          password: userModal.password,
+          isActive: userModal.isActive
+        });
+      } else {
+        const payload = {
+          fullName: userModal.fullName.trim(),
+          email: userModal.email.trim(),
+          role: userModal.role,
+          isActive: userModal.isActive
+        };
+        if (userModal.password) payload.password = userModal.password;
+        await updateAdminUser(userModal.userId, payload);
+      }
+      closeUserModal();
+      loadUsers();
+      loadDashboard();
+    } catch (err) {
+      setUserModal(prev => ({ ...prev, saving: false, error: err.message || 'Failed to save user' }));
+    }
+  };
 
   // Audit Logs tab state
   const [logs, setLogs] = useState([]);
@@ -281,7 +359,17 @@ export default function AdminDashboard({ user, onBrowseJobs, onLogout }) {
           <section className="admin-section" aria-label="User management">
             <div className="admin-section-header">
               <h1 className="admin-section-title">User Management</h1>
-              <span className="admin-total-label">{userPagination?.total ?? 0} users</span>
+              <div className="admin-header-actions">
+                <span className="admin-total-label">{userPagination?.total ?? 0} users</span>
+                <button
+                  id="admin-add-user-btn"
+                  type="button"
+                  className="admin-primary-btn"
+                  onClick={openCreateModal}
+                >
+                  + Add User
+                </button>
+              </div>
             </div>
 
             {/* Filters */}
@@ -347,15 +435,26 @@ export default function AdminDashboard({ user, onBrowseJobs, onLogout }) {
                           <td><StatusBadge active={u.isActive} /></td>
                           <td className="admin-td-date">{new Date(u.createdAt).toLocaleDateString()}</td>
                           <td>
-                            <button
-                              id={`admin-toggle-user-${u._id}`}
-                              className={`admin-toggle-btn ${u.isActive ? 'admin-toggle-btn--disable' : 'admin-toggle-btn--enable'}`}
-                              onClick={() => handleToggleUser(u._id)}
-                              disabled={togglingId === u._id}
-                              aria-label={`${u.isActive ? 'Disable' : 'Enable'} ${u.fullName}`}
-                            >
-                              {togglingId === u._id ? '…' : u.isActive ? 'Disable' : 'Enable'}
-                            </button>
+                            <div className="admin-action-group">
+                              <button
+                                id={`admin-edit-user-${u._id}`}
+                                type="button"
+                                className="admin-edit-btn"
+                                onClick={() => openEditModal(u)}
+                                aria-label={`Edit ${u.fullName}`}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                id={`admin-toggle-user-${u._id}`}
+                                className={`admin-toggle-btn ${u.isActive ? 'admin-toggle-btn--disable' : 'admin-toggle-btn--enable'}`}
+                                onClick={() => handleToggleUser(u._id)}
+                                disabled={togglingId === u._id}
+                                aria-label={`${u.isActive ? 'Disable' : 'Enable'} ${u.fullName}`}
+                              >
+                                {togglingId === u._id ? '…' : u.isActive ? 'Disable' : 'Enable'}
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -489,6 +588,83 @@ export default function AdminDashboard({ user, onBrowseJobs, onLogout }) {
           </section>
         )}
       </main>
+
+      {userModal.open && (
+        <div className="admin-modal-overlay" onClick={closeUserModal}>
+          <div className="admin-modal" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="admin-modal-header">
+              <h2>{userModal.mode === 'create' ? 'Add New User' : 'Edit User'}</h2>
+              <button type="button" className="admin-modal-close" onClick={closeUserModal} aria-label="Close">✕</button>
+            </div>
+            <form onSubmit={handleSaveUser} className="admin-modal-form">
+              {userModal.error && <div className="admin-modal-error">{userModal.error}</div>}
+              <label className="admin-field">
+                <span>Full Name</span>
+                <input
+                  type="text"
+                  className="admin-input"
+                  value={userModal.fullName}
+                  onChange={e => setUserModal(p => ({ ...p, fullName: e.target.value }))}
+                  required
+                />
+              </label>
+              <label className="admin-field">
+                <span>Email Address</span>
+                <input
+                  type="email"
+                  className="admin-input"
+                  value={userModal.email}
+                  onChange={e => setUserModal(p => ({ ...p, email: e.target.value }))}
+                  required
+                />
+              </label>
+              <div className="admin-field-row">
+                <label className="admin-field">
+                  <span>Role</span>
+                  <select
+                    className="admin-select"
+                    value={userModal.role}
+                    onChange={e => setUserModal(p => ({ ...p, role: e.target.value }))}
+                  >
+                    <option value="student">Student</option>
+                    <option value="recruiter">Recruiter</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </label>
+                <label className="admin-field">
+                  <span>Status</span>
+                  <select
+                    className="admin-select"
+                    value={userModal.isActive ? 'true' : 'false'}
+                    onChange={e => setUserModal(p => ({ ...p, isActive: e.target.value === 'true' }))}
+                  >
+                    <option value="true">Active</option>
+                    <option value="false">Disabled</option>
+                  </select>
+                </label>
+              </div>
+              <label className="admin-field">
+                <span>{userModal.mode === 'create' ? 'Password' : 'New Password (optional)'}</span>
+                <input
+                  type="password"
+                  className="admin-input"
+                  placeholder={userModal.mode === 'create' ? 'Minimum 6 characters' : 'Leave blank to keep current'}
+                  value={userModal.password}
+                  onChange={e => setUserModal(p => ({ ...p, password: e.target.value }))}
+                  required={userModal.mode === 'create'}
+                  minLength={userModal.password ? 6 : undefined}
+                />
+              </label>
+              <div className="admin-modal-actions">
+                <button type="button" className="admin-page-btn" onClick={closeUserModal}>Cancel</button>
+                <button type="submit" className="admin-primary-btn" disabled={userModal.saving}>
+                  {userModal.saving ? 'Saving…' : userModal.mode === 'create' ? 'Create User' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
