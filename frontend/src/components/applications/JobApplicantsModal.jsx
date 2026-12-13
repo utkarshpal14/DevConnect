@@ -425,8 +425,9 @@ export default function JobApplicantsModal({ job, isOpen, onClose }) {
             {/* Links */}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '16px' }}>
               {[
-                { label: 'GitHub', url: selectedStudent.githubUrl },
-                { label: 'LeetCode', url: selectedStudent.leetcodeUrl },
+                { label: 'GitHub', url: selectedStudent.githubUrl || selectedStudent.codingProfiles?.github?.profileUrl },
+                { label: 'LeetCode', url: selectedStudent.leetcodeUrl || selectedStudent.codingProfiles?.leetcode?.profileUrl },
+                { label: 'Codeforces', url: selectedStudent.codeforcesUrl || selectedStudent.codingProfiles?.codeforces?.profileUrl },
                 { label: 'LinkedIn', url: selectedStudent.linkedinUrl },
                 { label: 'Portfolio', url: selectedStudent.portfolioUrl },
                 { label: 'Resume', url: selectedStudent.resumeUrl }

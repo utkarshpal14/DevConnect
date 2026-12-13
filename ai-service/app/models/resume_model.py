@@ -7,12 +7,16 @@ from pydantic import BaseModel, Field
 
 
 class EducationItem(BaseModel):
-    institution: Optional[str] = Field(default=None, description="College or university name")
-    degree: Optional[str] = Field(default=None, description="Degree earned or pursued (e.g. B.Tech)")
-    fieldOfStudy: Optional[str] = Field(default=None, description="Field of study or major (e.g. Computer Science)")
-    branch: Optional[str] = Field(default=None, description="Branch or engineering specialization")
-    graduationYear: Optional[str] = Field(default=None, description="Expected or completed graduation year")
-
+    institution: Optional[str] = None
+    degree: Optional[str] = None
+    fieldOfStudy: Optional[str] = None
+    branch: Optional[str] = None
+    graduationYear: Optional[str] = None
+    cgpa: Optional[float] = Field(
+        default=None,
+        ge=0,
+        le=10
+    )
 
 class ProjectItem(BaseModel):
     title: str = Field(..., description="Project name or title")
