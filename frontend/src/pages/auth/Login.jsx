@@ -80,10 +80,22 @@ export default function Login({ onNavigate, onLoginSuccess, onSuccess, onSwitchT
     setLoading(true);
 
     try {
-      await requestLoginOtp({
+      const res = await requestLoginOtp({
         email: formData.email.trim(),
         password: formData.password
       });
+
+      if (res?.data?.token && res?.data?.user) {
+        const { token, user } = res.data;
+        saveToken(token, formData.remember);
+        saveUser(user);
+        clearFormDraft('login');
+        const callback = onLoginSuccess || onSuccess;
+        if (callback) {
+          callback(user);
+        }
+        return;
+      }
 
       setOtpDigits(['', '', '', '', '', '']);
       setAuthMode('login-otp');
