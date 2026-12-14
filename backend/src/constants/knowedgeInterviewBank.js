@@ -105,6 +105,43 @@ const GLOBAL_INTERVIEW_BANK = [
     prompt: 'Compare Breadth-First Search (BFS) and Depth-First Search (DFS) and when you would use each.',
     expectedKeywords: ['bfs', 'dfs', 'queue', 'stack', 'recursion', 'shortest path', 'level', 'backtracking', 'graph'],
     referenceAnswer: 'BFS uses a queue to explore level by level and finds the shortest path in unweighted graphs. DFS uses a stack or recursion to explore deep paths first, ideal for cycle detection, topological sort, and backtracking.'
+  },
+
+  // Soft Skills & Behavioral
+  {
+    id: 'int-soft-1',
+    category: 'Soft Skills',
+    prompt: 'Tell me about yourself, your background, and what motivates you in your career.',
+    expectedKeywords: ['background', 'experience', 'project', 'skills', 'passionate', 'goal', 'team', 'learn'],
+    referenceAnswer: 'I am a software developer with hands-on experience building full-stack projects. I enjoy solving real-world problems, collaborating with teams, and continuously learning new technologies to deliver impactful products.'
+  },
+  {
+    id: 'int-soft-2',
+    category: 'Soft Skills',
+    prompt: 'Describe a challenging situation or disagreement you faced in a team and how you resolved it.',
+    expectedKeywords: ['team', 'communication', 'listen', 'compromise', 'solution', 'collaborate', 'outcome', 'feedback'],
+    referenceAnswer: 'When our team disagreed on an approach, I listened to everyone’s perspective, compared tradeoffs objectively, and proposed a compromise we could test quickly, which kept the project on schedule and strengthened collaboration.'
+  },
+  {
+    id: 'int-soft-3',
+    category: 'Soft Skills',
+    prompt: 'Tell me about a time you had to learn a new technology or skill quickly under a tight deadline.',
+    expectedKeywords: ['deadline', 'learn', 'documentation', 'practice', 'built', 'adapted', 'delivered', 'result'],
+    referenceAnswer: 'Under a tight deadline, I broke down the core concepts, followed official documentation and small prototypes, asked targeted questions, and successfully delivered the feature on time.'
+  },
+  {
+    id: 'int-soft-4',
+    category: 'Soft Skills',
+    prompt: 'What is your greatest strength, and what is one area you are actively working to improve?',
+    expectedKeywords: ['strength', 'improve', 'feedback', 'growth', 'practice', 'consistent', 'example', 'ownership'],
+    referenceAnswer: 'My strength is taking ownership and breaking complex problems into clear steps. I am actively improving my public speaking and time estimation by practicing structured updates and tracking task estimates.'
+  },
+  {
+    id: 'int-soft-5',
+    category: 'Soft Skills',
+    prompt: 'Why are you interested in this role, and how do your skills align with what our team is building?',
+    expectedKeywords: ['role', 'company', 'skills', 'contribute', 'impact', 'excited', 'align', 'growth'],
+    referenceAnswer: 'I am excited about this role because it aligns with my technical background and lets me contribute to meaningful products while growing alongside an experienced engineering team.'
   }
 ];
 
