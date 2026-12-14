@@ -9,6 +9,13 @@ class KnowEdgeController {
     } catch (error) { next(error); }
   }
 
+  getInterviewBank(req, res, next) {
+    try {
+      const bank = knowEdgeService.getInterviewBank({ category: req.query.category });
+      return successResponse(res, 200, 'Global KnowEdge Mock Interview bank retrieved', bank);
+    } catch (error) { next(error); }
+  }
+
   async updateJobConfig(req, res, next) {
     try {
       const config = await knowEdgeService.updateJobExamConfig(req.user._id, req.params.jobId, req.body);
@@ -66,6 +73,34 @@ class KnowEdgeController {
     try {
       const session = await knowEdgeService.deleteSessionVideoPitch(req.user._id, req.params.sessionId);
       return successResponse(res, 200, 'KnowEdge video pitch removed', session);
+    } catch (error) { next(error); }
+  }
+
+  async uploadMockInterviewVideo(req, res, next) {
+    try {
+      const session = await knowEdgeService.uploadMockInterviewVideo(
+        req.user._id,
+        req.params.sessionId,
+        req.params.questionIndex,
+        req.file,
+        {
+          transcript: req.body?.transcript,
+          durationSeconds: req.body?.durationSeconds,
+          audioMetrics: req.body?.audioMetrics
+        }
+      );
+      return successResponse(res, 200, 'Mock interview video uploaded and evaluated by AI', session);
+    } catch (error) { next(error); }
+  }
+
+  async deleteMockInterviewVideo(req, res, next) {
+    try {
+      const session = await knowEdgeService.deleteMockInterviewVideo(
+        req.user._id,
+        req.params.sessionId,
+        req.params.questionIndex
+      );
+      return successResponse(res, 200, 'Mock interview video removed', session);
     } catch (error) { next(error); }
   }
 }
