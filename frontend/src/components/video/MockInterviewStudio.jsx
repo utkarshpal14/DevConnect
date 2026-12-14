@@ -265,7 +265,7 @@ export default function MockInterviewStudio({
   if (!questions.length) {
     return (
       <p style={{ margin: 0, fontSize: '13px', color: '#64748b' }}>
-        No questions added to this AI Mock Technical Interview pool yet.
+        No questions added to this AI Mock Interview pool yet.
       </p>
     );
   }
@@ -279,7 +279,7 @@ export default function MockInterviewStudio({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
           <div>
             <div style={{ fontSize: '11px', fontWeight: 800, color: '#fb923c', letterSpacing: '0.06em' }}>
-              🎙️ AI MOCK TECHNICAL INTERVIEW ROOM • {answeredCount}/{questions.length} ANSWERED
+              🎙️ AI MOCK INTERVIEW ROOM • {answeredCount}/{questions.length} ANSWERED
             </div>
             <div style={{ fontSize: '13px', color: '#cbd5e1', marginTop: '2px' }}>
               Record or upload your video answer for each question. AI evaluates technical accuracy &amp; delivery.

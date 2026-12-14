@@ -54,7 +54,7 @@ const DEFAULT_SECTIONS = [
   },
   {
     key: 'mock_interview',
-    title: '🎙️ AI Mock Technical Interviews',
+    title: '🎙️ AI Mock Interviews',
     enabled: false,
     allowRetake: false,
     questionsToShow: 2,
@@ -723,7 +723,7 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
                           <div style={{ marginTop: '12px', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '10px', padding: '12px' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: showInterviewBank ? '10px' : 0 }}>
                               <strong style={{ fontSize: '13px', color: '#9a3412' }}>
-                                🎙️ Global Mock Technical Interview Pool ({interviewQuestions.length} curated questions)
+                                🎙️ Global Mock Interview Pool ({interviewQuestions.length} curated questions)
                               </strong>
                               <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                                 <select

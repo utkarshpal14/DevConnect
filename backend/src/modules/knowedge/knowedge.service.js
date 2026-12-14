@@ -17,7 +17,7 @@ const SECTION_META = {
   technical_quiz: { title: 'Technical MCQ Assessment' },
   coding_challenge: { title: 'Coding Challenge' },
   qa_round: { title: 'Q&A Evaluation Round' },
-  mock_interview: { title: 'AI Mock Technical Interviews' }
+  mock_interview: { title: 'AI Mock Interviews' }
 };
 const ALLOWED_SECTIONS = Object.keys(SECTION_META);
 
@@ -576,14 +576,14 @@ class KnowEdgeService {
     this.assertBeforeDeadline(session);
 
     const interviewSec = (session.assignedSections || []).find((s) => s.key === 'mock_interview');
-    if (!interviewSec) throw httpError('AI Mock Technical Interview section is not assigned to this session', 404);
+    if (!interviewSec) throw httpError('AI Mock Interview section is not assigned to this session', 404);
     if (!Number.isInteger(qIdx) || qIdx < 0 || qIdx >= interviewSec.questions.length) {
       throw httpError('Invalid interview question index', 400);
     }
 
     const question = interviewSec.questions[qIdx];
     if (question.videoAnswer?.url && !interviewSec.allowRetake) {
-      throw httpError('Retake is not allowed for this AI Mock Technical Interview question', 403);
+      throw httpError('Retake is not allowed for this AI Mock Interview question', 403);
     }
 
     if (question.videoAnswer?.url && question.videoAnswer.url.startsWith('/uploads/videos/')) {
@@ -646,14 +646,14 @@ class KnowEdgeService {
     if (!session) throw httpError('KnowEdge session not found', 404);
 
     const interviewSec = (session.assignedSections || []).find((s) => s.key === 'mock_interview');
-    if (!interviewSec) throw httpError('AI Mock Technical Interview section is not assigned to this session', 404);
+    if (!interviewSec) throw httpError('AI Mock Interview section is not assigned to this session', 404);
     if (!Number.isInteger(qIdx) || qIdx < 0 || qIdx >= interviewSec.questions.length) {
       throw httpError('Invalid interview question index', 400);
     }
 
     const question = interviewSec.questions[qIdx];
     if (question.videoAnswer?.url && !interviewSec.allowRetake) {
-      throw httpError('Retake or removal is not allowed for this AI Mock Technical Interview section', 403);
+      throw httpError('Retake or removal is not allowed for this AI Mock Interview section', 403);
     }
 
     if (question.videoAnswer?.url && question.videoAnswer.url.startsWith('/uploads/videos/')) {
