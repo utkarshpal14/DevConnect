@@ -566,4 +566,114 @@ describe('KnowEdge Evaluation Platform (/api/v1/knowedge)', () => {
       });
     expect(secondSubmit.statusCode).toBe(403);
   });
+  it('supports AI Mock Technical Interviews bank, custom questions, video upload, AI grading, and retake lock', async () => {
+    const recruiterToken = await registerAndLogin('recruiter.mock@example.com', 'recruiter');
+    await request(app)
+      .post('/api/v1/recruiters/profile')
+      .set('Authorization', `Bearer ${recruiterToken}`)
+      .send({ companyName: 'MockAI Corp', location: 'Remote' });
+
+    // Fetch global interview bank
+    const bankRes = await request(app)
+      .get('/api/v1/knowedge/interview-bank')
+      .set('Authorization', `Bearer ${recruiterToken}`);
+    expect(bankRes.statusCode).toBe(200);
+    expect(bankRes.body.data.questions.length).toBeGreaterThan(5);
+    expect(bankRes.body.data.categories).toContain('JavaScript');
+
+    const jobRes = await request(app)
+      .post('/api/v1/jobs')
+      .set('Authorization', `Bearer ${recruiterToken}`)
+      .send({
+        title: 'Backend Engineer',
+        description: 'Build scalable APIs',
+        requiredSkills: ['Node.js', 'Redis'],
+        location: 'Remote',
+        employmentType: 'Internship'
+      });
+    expect(jobRes.statusCode).toBe(201);
+    const jobId = jobRes.body.data._id;
+
+    // Configure mock_interview section with a pool question + custom question
+    const cfgRes = await request(app)
+      .put(`/api/v1/knowedge/job/${jobId}/config`)
+      .set('Authorization', `Bearer ${recruiterToken}`)
+      .send({
+        title: 'Backend AI Interview',
+        sections: [
+          {
+            key: 'mock_interview',
+            enabled: true,
+            allowRetake: false,
+            questionsToShow: 1,
+            questionPool: [
+              {
+                prompt: 'How does the JavaScript Event Loop handle microtasks vs macrotasks?',
+                expectedKeywords: ['call stack', 'microtask', 'macrotask', 'promise', 'queue'],
+                referenceAnswer: 'The event loop drains the microtask queue before processing the next macrotask after the call stack clears.'
+              }
+            ]
+          }
+        ]
+      });
+    expect(cfgRes.statusCode).toBe(200);
+
+    const studentToken = await registerAndLogin('student.mock@example.com', 'student');
+    const applyRes = await request(app)
+      .post('/api/v1/applications')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({ jobId });
+    const applicationId = applyRes.body.data._id;
+
+    const inviteRes = await request(app)
+      .post('/api/v1/knowedge/invite')
+      .set('Authorization', `Bearer ${recruiterToken}`)
+      .send({ applicationId });
+    expect(inviteRes.statusCode).toBe(201);
+    const sessionId = inviteRes.body.data._id;
+
+    // Student list must sanitize referenceAnswer & expectedKeywords before evaluation
+    const studentListRes = await request(app)
+      .get('/api/v1/knowedge/my')
+      .set('Authorization', `Bearer ${studentToken}`);
+    expect(studentListRes.statusCode).toBe(200);
+    const studentSess = studentListRes.body.data.sessions.find((s) => s._id === sessionId);
+    expect(studentSess.assignedSections[0].key).toBe('mock_interview');
+    expect(studentSess.assignedSections[0].questions[0].referenceAnswer).toBeUndefined();
+    expect(studentSess.assignedSections[0].questions[0].expectedKeywords).toBeUndefined();
+
+    // Student uploads video answer for Q0
+    const uploadRes = await request(app)
+      .post(`/api/v1/knowedge/${sessionId}/mock-interview/0/video`)
+      .set('Authorization', `Bearer ${studentToken}`)
+      .field('durationSeconds', '35')
+      .field(
+        'transcript',
+        'JavaScript executes synchronous code on the call stack. Asynchronous callbacks like Promise then go to the microtask queue, while setTimeout goes to the macrotask queue. Because microtasks have higher priority, the event loop drains the microtask queue before running the next macrotask.'
+      )
+      .field('audioMetrics', JSON.stringify({ speechActivityRatio: 82, volumeStability: 88 }))
+      .attach('video', Buffer.from('fake-webm-video-bytes'), { filename: 'answer.webm', contentType: 'video/webm' });
+
+    expect(uploadRes.statusCode).toBe(200);
+    const updatedSec = uploadRes.body.data.assignedSections[0];
+    expect(updatedSec.sectionScore).toBeGreaterThanOrEqual(75);
+    expect(updatedSec.questions[0].videoAnswer.url).toMatch(/^\/uploads\/videos\//);
+    expect(updatedSec.questions[0].videoAnswer.aiEvaluation.score).toBeGreaterThanOrEqual(75);
+    expect(updatedSec.questions[0].videoAnswer.aiEvaluation.matchedKeywords).toContain('microtask');
+    expect(['Excellent', 'Good']).toContain(updatedSec.questions[0].videoAnswer.aiEvaluation.verdict);
+
+    // Retake is disabled -> re-upload and delete must both return 403
+    const reuploadRes = await request(app)
+      .post(`/api/v1/knowedge/${sessionId}/mock-interview/0/video`)
+      .set('Authorization', `Bearer ${studentToken}`)
+      .field('durationSeconds', '20')
+      .field('transcript', 'Retry answer')
+      .attach('video', Buffer.from('fake-webm-video-bytes'), { filename: 'retry.webm', contentType: 'video/webm' });
+    expect(reuploadRes.statusCode).toBe(403);
+
+    const deleteRes = await request(app)
+      .delete(`/api/v1/knowedge/${sessionId}/mock-interview/0/video`)
+      .set('Authorization', `Bearer ${studentToken}`);
+    expect(deleteRes.statusCode).toBe(403);
+  });
 });

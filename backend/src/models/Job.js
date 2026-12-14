@@ -36,14 +36,14 @@ const jobSchema = new mongoose.Schema(
       deadline: { type: Date, default: null },
       enabledSections: {
         type: [String],
-        enum: ['video_pitch', 'technical_quiz', 'coding_challenge', 'qa_round'],
+        enum: ['video_pitch', 'technical_quiz', 'coding_challenge', 'qa_round', 'mock_interview'],
         default: ['video_pitch']
       },
       sections: [
         {
           key: {
             type: String,
-            enum: ['video_pitch', 'technical_quiz', 'coding_challenge', 'qa_round'],
+            enum: ['video_pitch', 'technical_quiz', 'coding_challenge', 'qa_round', 'mock_interview'],
             required: true
           },
           title: { type: String, trim: true, required: true },
@@ -54,7 +54,9 @@ const jobSchema = new mongoose.Schema(
             {
               prompt: { type: String, trim: true, required: true },
               options: [{ type: String, trim: true }],
-              correctOptionIndex: { type: Number, min: 0, default: 0 }
+              correctOptionIndex: { type: Number, min: 0, default: 0 },
+              expectedKeywords: [{ type: String, trim: true }],
+              referenceAnswer: { type: String, trim: true, default: '' }
             }
           ]
         }

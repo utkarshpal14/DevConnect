@@ -1,11 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import {
   getGlobalMcqBank,
+  getGlobalInterviewBank,
   getRecruiterKnowEdgeSessions,
   evaluateKnowEdgeSession,
   updateKnowEdgeJobConfig
 } from '../../services/knowedgeService.js';
 import VideoPitchPreview from '../../components/video/VideoPitchPreview.jsx';
+
+const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '');
 
 const STATUS_STYLE = {
   Invited: { bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' },
@@ -48,6 +51,14 @@ const DEFAULT_SECTIONS = [
     allowRetake: false,
     questionsToShow: 2,
     questionPool: []
+  },
+  {
+    key: 'mock_interview',
+    title: '🎙️ AI Mock Technical Interviews',
+    enabled: false,
+    allowRetake: false,
+    questionsToShow: 2,
+    questionPool: []
   }
 ];
 
@@ -72,6 +83,10 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
   const [bankQuestions, setBankQuestions] = useState([]);
   const [bankCategory, setBankCategory] = useState('All');
   const [showMcqBank, setShowMcqBank] = useState(true);
+  const [interviewCategories, setInterviewCategories] = useState([]);
+  const [interviewQuestions, setInterviewQuestions] = useState([]);
+  const [interviewCategory, setInterviewCategory] = useState('All');
+  const [showInterviewBank, setShowInterviewBank] = useState(true);
   const [savingConfig, setSavingConfig] = useState(false);
   const [configMsg, setConfigMsg] = useState('');
 
@@ -145,6 +160,12 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
         setBankQuestions(data?.questions || []);
       })
       .catch(() => {});
+    getGlobalInterviewBank()
+      .then((data) => {
+        setInterviewCategories(data?.categories || []);
+        setInterviewQuestions(data?.questions || []);
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -158,7 +179,7 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
     setSections((prev) => prev.map((s) => (s.key === key ? { ...s, ...patch } : s)));
   };
 
-  const getDraft = (key) => draftQ[key] || { prompt: '', options: ['', '', '', ''], correctOptionIndex: 0 };
+  const getDraft = (key) => draftQ[key] || { prompt: '', options: ['', '', '', ''], correctOptionIndex: 0, keywordsText: '', referenceAnswer: '' };
 
   const handleAddQuestion = (sectionKey) => {
     const draft = getDraft(sectionKey);
@@ -174,18 +195,27 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
       return;
     }
 
+    const parsedKeywords = sectionKey === 'mock_interview'
+      ? String(draft.keywordsText || '').split(',').map((k) => k.trim()).filter(Boolean)
+      : [];
+
     setErrorMsg('');
     const newQuestion = {
       prompt: draft.prompt.trim(),
       options: cleanOptions,
-      correctOptionIndex: sectionKey === 'technical_quiz' ? Math.min(draft.correctOptionIndex, cleanOptions.length - 1) : 0
+      correctOptionIndex: sectionKey === 'technical_quiz' ? Math.min(draft.correctOptionIndex, cleanOptions.length - 1) : 0,
+      expectedKeywords: parsedKeywords,
+      referenceAnswer: sectionKey === 'mock_interview' ? String(draft.referenceAnswer || '').trim() : ''
     };
     setSections((prev) =>
       prev.map((s) =>
         s.key === sectionKey ? { ...s, questionPool: [...(s.questionPool || []), newQuestion] } : s
       )
     );
-    setDraftQ((prev) => ({ ...prev, [sectionKey]: { prompt: '', options: ['', '', '', ''], correctOptionIndex: 0 } }));
+    setDraftQ((prev) => ({
+      ...prev,
+      [sectionKey]: { prompt: '', options: ['', '', '', ''], correctOptionIndex: 0, keywordsText: '', referenceAnswer: '' }
+    }));
   };
 
   const handleRemoveQuestion = (sectionKey, index) => {
@@ -198,17 +228,19 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
     );
   };
 
-  const handleAddBankQuestions = (questionsToAdd) => {
+  const handleAddBankQuestions = (questionsToAdd, targetSectionKey = 'technical_quiz') => {
     setSections((prev) =>
       prev.map((s) => {
-        if (s.key !== 'technical_quiz') return s;
+        if (s.key !== targetSectionKey) return s;
         const existingPrompts = new Set((s.questionPool || []).map((q) => q.prompt.trim().toLowerCase()));
         const fresh = questionsToAdd
           .filter((q) => !existingPrompts.has(q.prompt.trim().toLowerCase()))
           .map((q) => ({
             prompt: q.prompt,
-            options: [...q.options],
-            correctOptionIndex: q.correctOptionIndex
+            options: Array.isArray(q.options) ? [...q.options] : [],
+            correctOptionIndex: typeof q.correctOptionIndex === 'number' ? q.correctOptionIndex : 0,
+            expectedKeywords: Array.isArray(q.expectedKeywords) ? [...q.expectedKeywords] : [],
+            referenceAnswer: q.referenceAnswer || ''
           }));
         return fresh.length > 0 ? { ...s, questionPool: [...(s.questionPool || []), ...fresh] } : s;
       })
@@ -497,6 +529,13 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
                                     ))}
                                   </div>
                                 )}
+                                {sec.key === 'mock_interview' && (q.expectedKeywords?.length > 0 || q.referenceAnswer) && (
+                                  <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px' }}>
+                                    {q.expectedKeywords?.length > 0 && (
+                                      <span>Key concepts: <strong style={{ color: '#4338ca' }}>{q.expectedKeywords.join(', ')}</strong></span>
+                                    )}
+                                  </div>
+                                )}
                               </div>
                               <button
                                 type="button"
@@ -555,6 +594,24 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
                                 />
                               </div>
                             ))}
+                          </div>
+                        )}
+                        {sec.key === 'mock_interview' && (
+                          <div style={{ marginTop: '8px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px' }}>
+                            <input
+                              type="text"
+                              value={draft.keywordsText || ''}
+                              onChange={(e) => setDraftQ((prev) => ({ ...prev, [sec.key]: { ...draft, keywordsText: e.target.value } }))}
+                              placeholder="Expected key concepts (comma-separated, e.g. closure, lexical scope)"
+                              style={{ width: '100%', padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', boxSizing: 'border-box' }}
+                            />
+                            <input
+                              type="text"
+                              value={draft.referenceAnswer || ''}
+                              onChange={(e) => setDraftQ((prev) => ({ ...prev, [sec.key]: { ...draft, referenceAnswer: e.target.value } }))}
+                              placeholder="Optional reference answer for AI evaluation..."
+                              style={{ width: '100%', padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', boxSizing: 'border-box' }}
+                            />
                           </div>
                         )}
                       </div>
@@ -654,6 +711,103 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
                           </div>
                         );
                       })()}
+                      {/* Shared Global Mock Technical Interview Bank */}
+                      {sec.key === 'mock_interview' && interviewQuestions.length > 0 && (() => {
+                        const existingSet = new Set((sec.questionPool || []).map((q) => q.prompt.trim().toLowerCase()));
+                        const visibleBank = interviewCategory === 'All'
+                          ? interviewQuestions
+                          : interviewQuestions.filter((q) => q.category === interviewCategory);
+                        return (
+                          <div style={{ marginTop: '12px', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '10px', padding: '12px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: showInterviewBank ? '10px' : 0 }}>
+                              <strong style={{ fontSize: '13px', color: '#9a3412' }}>
+                                🎙️ Global Mock Technical Interview Pool ({interviewQuestions.length} curated questions)
+                              </strong>
+                              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                                <select
+                                  value={interviewCategory}
+                                  onChange={(e) => setInterviewCategory(e.target.value)}
+                                  style={{ padding: '4px 8px', borderRadius: '6px', border: '1px solid #fdba74', fontSize: '12px', fontWeight: 600, background: '#fff' }}
+                                >
+                                  <option value="All">All Topics ({interviewQuestions.length})</option>
+                                  {interviewCategories.map((cat) => (
+                                    <option key={cat} value={cat}>{cat}</option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  className="btn-action-sm"
+                                  style={{ background: '#ea580c', color: '#fff', border: 'none', fontWeight: 700 }}
+                                  onClick={() => handleAddBankQuestions(visibleBank, 'mock_interview')}
+                                >
+                                  + Add All Visible
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-action-sm"
+                                  onClick={() => setShowInterviewBank((v) => !v)}
+                                >
+                                  {showInterviewBank ? 'Hide Pool' : 'Browse Pool'}
+                                </button>
+                              </div>
+                            </div>
+
+                            {showInterviewBank && (
+                              <div style={{ maxHeight: '230px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                {visibleBank.map((bq) => {
+                                  const alreadyAdded = existingSet.has(bq.prompt.trim().toLowerCase());
+                                  return (
+                                    <div
+                                      key={bq.id}
+                                      style={{
+                                        background: '#fff',
+                                        border: '1px solid #fed7aa',
+                                        borderRadius: '8px',
+                                        padding: '8px 10px',
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        gap: '10px',
+                                        fontSize: '12px'
+                                      }}
+                                    >
+                                      <div>
+                                        <span style={{ background: '#ffedd5', color: '#9a3412', padding: '1px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: 800, marginRight: '6px' }}>
+                                          {bq.category}
+                                        </span>
+                                        <strong style={{ color: '#0f172a' }}>{bq.prompt}</strong>
+                                        {bq.expectedKeywords?.length > 0 && (
+                                          <div style={{ color: '#64748b', fontSize: '11px', marginTop: '2px' }}>
+                                            AI Evaluates: <strong style={{ color: '#9a3412' }}>{bq.expectedKeywords.slice(0, 5).join(', ')}</strong>
+                                          </div>
+                                        )}
+                                      </div>
+                                      <button
+                                        type="button"
+                                        disabled={alreadyAdded}
+                                        onClick={() => handleAddBankQuestions([bq], 'mock_interview')}
+                                        style={{
+                                          flexShrink: 0,
+                                          padding: '4px 10px',
+                                          borderRadius: '6px',
+                                          border: 'none',
+                                          fontSize: '11px',
+                                          fontWeight: 800,
+                                          cursor: alreadyAdded ? 'default' : 'pointer',
+                                          background: alreadyAdded ? '#ecfdf5' : '#ea580c',
+                                          color: alreadyAdded ? '#047857' : '#fff'
+                                        }}
+                                      >
+                                        {alreadyAdded ? '✓ Added' : '+ Select'}
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>
@@ -732,7 +886,7 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
                             {(s.assignedSections || []).map((sec) => (
                               <span key={sec.key} style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '2px 6px', borderRadius: '4px', fontSize: '11px', fontWeight: 600 }}>
-                                {sec.key === 'video_pitch' ? '🎥 Video' : sec.key}: {typeof sec.sectionScore === 'number' ? `${sec.sectionScore}%` : '—'}
+                                {sec.key === 'video_pitch' ? '🎥 Video' : sec.key === 'mock_interview' ? '🎙️ Mock Interview' : sec.key}: {typeof sec.sectionScore === 'number' ? `${sec.sectionScore}%` : '—'}
                               </span>
                             ))}
                             {s.videoPitch?.url && typeof pitchScore === 'number' && (
@@ -834,6 +988,51 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
                             <div style={{ marginTop: '4px', color: q.selectedOptionIndex === q.correctOptionIndex ? '#047857' : '#b91c1c' }}>
                               Selected: <strong>{typeof q.selectedOptionIndex === 'number' ? q.options[q.selectedOptionIndex] || '—' : 'Not answered'}</strong>
                               {typeof q.correctOptionIndex === 'number' && ` (Correct: ${q.options[q.correctOptionIndex]})`}
+                            </div>
+                          ) : sec.key === 'mock_interview' ? (
+                            <div style={{ marginTop: '6px' }}>
+                              {q.videoAnswer?.url ? (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                  <video
+                                    controls
+                                    src={`${API_BASE}${q.videoAnswer.url}`}
+                                    style={{ width: '100%', maxHeight: '220px', borderRadius: '8px', background: '#0f172a' }}
+                                  />
+                                  {q.videoAnswer.aiEvaluation && (
+                                    <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '6px', padding: '8px', fontSize: '12px' }}>
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                                        <strong style={{ color: '#9a3412' }}>AI Verdict: {q.videoAnswer.aiEvaluation.verdict || 'Evaluated'}</strong>
+                                        <strong style={{ color: '#047857' }}>AI Score: {q.videoAnswer.aiEvaluation.score}/100</strong>
+                                      </div>
+                                      <div>
+                                        Tech Accuracy: <strong>{q.videoAnswer.aiEvaluation.technicalAccuracyScore}%</strong> • Clarity: <strong>{q.videoAnswer.aiEvaluation.communicationScore}%</strong>
+                                      </div>
+                                      {q.videoAnswer.aiEvaluation.matchedKeywords?.length > 0 && (
+                                        <div style={{ color: '#047857', marginTop: '3px' }}>
+                                          Matched: {q.videoAnswer.aiEvaluation.matchedKeywords.join(', ')}
+                                        </div>
+                                      )}
+                                      {q.videoAnswer.aiEvaluation.missingKeywords?.length > 0 && (
+                                        <div style={{ color: '#b45309', marginTop: '2px' }}>
+                                          Missed: {q.videoAnswer.aiEvaluation.missingKeywords.join(', ')}
+                                        </div>
+                                      )}
+                                      {q.videoAnswer.aiEvaluation.feedback?.length > 0 && (
+                                        <ul style={{ margin: '4px 0 0', paddingLeft: '16px', color: '#334155' }}>
+                                          {q.videoAnswer.aiEvaluation.feedback.map((f, fi) => <li key={fi}>{f}</li>)}
+                                        </ul>
+                                      )}
+                                    </div>
+                                  )}
+                                  {q.videoAnswer.transcript && (
+                                    <div style={{ color: '#475569', fontSize: '11px' }}>
+                                      <strong>Transcript:</strong> {q.videoAnswer.transcript}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <div style={{ color: '#94a3b8', fontStyle: 'italic' }}>No video answer uploaded yet.</div>
+                              )}
                             </div>
                           ) : q.studentAnswerText ? (
                             <div style={{ marginTop: '4px', color: '#0f172a', whiteSpace: 'pre-wrap' }}>
