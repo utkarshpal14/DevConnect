@@ -20,6 +20,7 @@ router.use(authenticate);
 
 // Recruiter endpoints
 router.get('/mcq-bank', authorizeRoles('recruiter'), (req, res, next) => knowEdgeController.getMcqBank(req, res, next));
+router.get('/interview-bank', authorizeRoles('recruiter'), (req, res, next) => knowEdgeController.getInterviewBank(req, res, next));
 
 router.put('/job/:jobId/config', authorizeRoles('recruiter'), validate([
   body().custom((val) => {
@@ -48,5 +49,7 @@ router.get('/my', authorizeRoles('student'), (req, res, next) => knowEdgeControl
 router.post('/:sessionId/submit', authorizeRoles('student'), (req, res, next) => knowEdgeController.submit(req, res, next));
 router.post('/:sessionId/video-pitch', authorizeRoles('student'), uploadVideoResume.single('video'), (req, res, next) => knowEdgeController.uploadVideoPitch(req, res, next));
 router.delete('/:sessionId/video-pitch', authorizeRoles('student'), (req, res, next) => knowEdgeController.deleteVideoPitch(req, res, next));
+router.post('/:sessionId/mock-interview/:questionIndex/video', authorizeRoles('student'), uploadVideoResume.single('video'), (req, res, next) => knowEdgeController.uploadMockInterviewVideo(req, res, next));
+router.delete('/:sessionId/mock-interview/:questionIndex/video', authorizeRoles('student'), (req, res, next) => knowEdgeController.deleteMockInterviewVideo(req, res, next));
 
 module.exports = router;

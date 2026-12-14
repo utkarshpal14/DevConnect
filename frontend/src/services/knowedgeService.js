@@ -26,6 +26,9 @@ const request = async (endpoint, options = {}) => {
 export const getGlobalMcqBank = (category = '') =>
   request(`/mcq-bank${category ? `?category=${encodeURIComponent(category)}` : ''}`);
 
+export const getGlobalInterviewBank = (category = '') =>
+  request(`/interview-bank${category ? `?category=${encodeURIComponent(category)}` : ''}`);
+
 export const updateKnowEdgeJobConfig = (jobId, config) =>
   request(`/job/${jobId}/config`, {
     method: 'PUT',
@@ -68,3 +71,17 @@ export const uploadKnowEdgeVideoPitch = (sessionId, fileOrBlob, { transcript = '
 
 export const deleteKnowEdgeVideoPitch = (sessionId) =>
   request(`/${sessionId}/video-pitch`, { method: 'DELETE' });
+
+export const uploadMockInterviewVideo = (sessionId, questionIndex, fileOrBlob, { transcript = '', durationSeconds = 0, audioMetrics = null, filename = 'mock-interview-answer.webm' } = {}) => {
+  const formData = new FormData();
+  formData.append('video', fileOrBlob, fileOrBlob.name || filename);
+  formData.append('transcript', transcript);
+  formData.append('durationSeconds', String(durationSeconds));
+  if (audioMetrics) {
+    formData.append('audioMetrics', JSON.stringify(audioMetrics));
+  }
+  return request(`/${sessionId}/mock-interview/${questionIndex}/video`, { method: 'POST', body: formData });
+};
+
+export const deleteMockInterviewVideo = (sessionId, questionIndex) =>
+  request(`/${sessionId}/mock-interview/${questionIndex}/video`, { method: 'DELETE' });
