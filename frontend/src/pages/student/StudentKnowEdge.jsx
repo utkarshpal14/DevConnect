@@ -3,11 +3,14 @@ import './applications.css';
 import NotificationBell from '../../components/notifications/NotificationBell.jsx';
 import VideoResumeStudio from '../../components/video/VideoResumeStudio.jsx';
 import VideoPitchPreview from '../../components/video/VideoPitchPreview.jsx';
+import MockInterviewStudio from '../../components/video/MockInterviewStudio.jsx';
 import {
   getStudentKnowEdgeSessions,
   submitStudentKnowEdgeSession,
   uploadKnowEdgeVideoPitch,
-  deleteKnowEdgeVideoPitch
+  deleteKnowEdgeVideoPitch,
+  uploadMockInterviewVideo,
+  deleteMockInterviewVideo
 } from '../../services/knowedgeService.js';
 
 const STATUS_BADGE = {
@@ -109,11 +112,14 @@ export default function StudentKnowEdge({ user, onBack, onViewApplications, onBr
     const hasStoredAnswer = typeof sec.sectionScore === 'number' || (sec.questions || []).some(
       (q) =>
         (q.selectedOptionIndex !== null && q.selectedOptionIndex !== undefined) ||
-        Boolean(q.studentAnswerText && q.studentAnswerText.trim())
+        Boolean(q.studentAnswerText && q.studentAnswerText.trim()) ||
+        Boolean(q.videoAnswer?.url)
     );
     return nonVideoPreviouslySubmitted || hasStoredAnswer;
   };
-  const nonVideoSections = (activeRoom?.assignedSections || []).filter((s) => s.key !== 'video_pitch');
+  const nonVideoSections = (activeRoom?.assignedSections || []).filter(
+    (s) => s.key !== 'video_pitch' && s.key !== 'mock_interview'
+  );
   const allNonVideoLocked = Boolean(
     isDeadlineExpired ||
     activeRoom?.status === 'Evaluated' ||
@@ -441,6 +447,40 @@ export default function StudentKnowEdge({ user, onBack, onViewApplications, onBr
                           }}
                         />
                       )}
+                    </div>
+                  );
+                }
+
+                if (sec.key === 'mock_interview') {
+                  return (
+                    <div key={sec.key} style={{ background: '#fff', border: '1px solid #cbd5e1', borderRadius: '14px', padding: '20px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '8px', flexWrap: 'wrap' }}>
+                        <div>
+                          <div style={{ fontSize: '12px', fontWeight: 800, color: '#ea580c' }}>
+                            SECTION {secIndex + 1} OF {assignedSections.length}
+                          </div>
+                          <h3 style={{ margin: '2px 0 0', fontSize: '18px', fontWeight: 800, color: '#0f172a' }}>{sec.title}</h3>
+                        </div>
+                        {typeof sec.sectionScore === 'number' && (
+                          <span style={{ background: '#ecfdf5', color: '#047857', padding: '4px 10px', borderRadius: '999px', fontSize: '12px', fontWeight: 800 }}>
+                            AI Score: {sec.sectionScore}/100
+                          </span>
+                        )}
+                      </div>
+                      <MockInterviewStudio
+                        questions={sec.questions || []}
+                        allowRetake={Boolean(sec.allowRetake)}
+                        isExpired={isDeadlineExpired || activeRoom?.status === 'Evaluated'}
+                        onUploadQuestionVideo={(qIdx, fileOrBlob, meta) =>
+                          uploadMockInterviewVideo(activeRoom._id, qIdx, fileOrBlob, meta)
+                        }
+                        onDeleteQuestionVideo={(qIdx) => deleteMockInterviewVideo(activeRoom._id, qIdx)}
+                        onUpdated={syncUpdatedSession}
+                        onNotify={(type, msg) => {
+                          if (type === 'error') { setErrorMsg(msg); setSuccessMsg(''); }
+                          else { setSuccessMsg(msg); setErrorMsg(''); }
+                        }}
+                      />
                     </div>
                   );
                 }

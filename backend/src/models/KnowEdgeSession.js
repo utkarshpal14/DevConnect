@@ -49,7 +49,7 @@ const knowEdgeSessionSchema = new mongoose.Schema(
       {
         key: {
           type: String,
-          enum: ['video_pitch', 'technical_quiz', 'coding_challenge', 'qa_round'],
+          enum: ['video_pitch', 'technical_quiz', 'coding_challenge', 'qa_round', 'mock_interview'],
           required: true
         },
         title: { type: String, trim: true, required: true },
@@ -61,8 +61,29 @@ const knowEdgeSessionSchema = new mongoose.Schema(
             prompt: { type: String, trim: true, required: true },
             options: [{ type: String, trim: true }],
             correctOptionIndex: { type: Number, min: 0, default: null },
+            expectedKeywords: [{ type: String, trim: true }],
+            referenceAnswer: { type: String, trim: true, default: '' },
             selectedOptionIndex: { type: Number, min: 0, default: null },
-            studentAnswerText: { type: String, trim: true, default: '' }
+            studentAnswerText: { type: String, trim: true, default: '' },
+            videoAnswer: {
+              url: { type: String, trim: true, default: '' },
+              durationSeconds: { type: Number, min: 0, max: 180, default: 0 },
+              transcript: { type: String, trim: true, default: '' },
+              recordedAt: { type: Date, default: null },
+              aiEvaluation: {
+                score: { type: Number, min: 0, max: 100, default: null },
+                technicalAccuracyScore: { type: Number, min: 0, max: 100, default: null },
+                completenessScore: { type: Number, min: 0, max: 100, default: null },
+                communicationScore: { type: Number, min: 0, max: 100, default: null },
+                speakingPaceWpm: { type: Number, min: 0, default: 0 },
+                fillerCount: { type: Number, min: 0, default: 0 },
+                verdict: { type: String, trim: true, default: '' },
+                matchedKeywords: [{ type: String, trim: true }],
+                missingKeywords: [{ type: String, trim: true }],
+                feedback: [{ type: String, trim: true }],
+                evaluatedAt: { type: Date, default: null }
+              }
+            }
           }
         ]
       }

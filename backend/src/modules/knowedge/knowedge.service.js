@@ -8,13 +8,16 @@ const Job = require('../../models/Job');
 const RecruiterProfile = require('../../models/RecruiterProfile');
 const StudentProfile = require('../../models/StudentProfile');
 const { analyzePitch } = require('../../services/pitchAnalysis.service');
+const { evaluateMockInterviewAnswer } = require('../../services/interviewAnalysis.service');
 const { getGlobalMcqBank } = require('../../constants/knowedgeMcqBank');
+const { getGlobalInterviewBank } = require('../../constants/knowedgeInterviewBank');
 
 const SECTION_META = {
   video_pitch: { title: '60s Video Pitch & AI Sentiment' },
   technical_quiz: { title: 'Technical MCQ Assessment' },
   coding_challenge: { title: 'Coding Challenge' },
-  qa_round: { title: 'Q&A Evaluation Round' }
+  qa_round: { title: 'Q&A Evaluation Round' },
+  mock_interview: { title: 'AI Mock Technical Interviews' }
 };
 const ALLOWED_SECTIONS = Object.keys(SECTION_META);
 
@@ -37,6 +40,8 @@ const drawRandomQuestions = (pool = [], count = 1) => {
     prompt: q.prompt,
     options: Array.isArray(q.options) ? q.options : [],
     correctOptionIndex: typeof q.correctOptionIndex === 'number' ? q.correctOptionIndex : null,
+    expectedKeywords: Array.isArray(q.expectedKeywords) ? q.expectedKeywords : [],
+    referenceAnswer: typeof q.referenceAnswer === 'string' ? q.referenceAnswer : '',
     selectedOptionIndex: null,
     studentAnswerText: ''
   }));
@@ -71,13 +76,18 @@ const isSectionSubmitted = (sec) => (
   (sec?.questions || []).some(
     (q) =>
       (q.selectedOptionIndex !== null && q.selectedOptionIndex !== undefined) ||
-      Boolean(q.studentAnswerText && q.studentAnswerText.trim())
+      Boolean(q.studentAnswerText && q.studentAnswerText.trim()) ||
+      Boolean(q.videoAnswer?.url)
   )
 );
 
 class KnowEdgeService {
   getMcqBank({ category = '' } = {}) {
     return getGlobalMcqBank(category);
+  }
+
+  getInterviewBank({ category = '' } = {}) {
+    return getGlobalInterviewBank(category);
   }
 
   async getRecruiterProfileId(userId) {
@@ -129,7 +139,11 @@ class KnowEdgeService {
                 .map((q) => ({
                   prompt: q.prompt.trim(),
                   options: Array.isArray(q.options) ? q.options.map((o) => String(o || '').trim()).filter(Boolean) : [],
-                  correctOptionIndex: Number.isInteger(Number(q.correctOptionIndex)) ? Math.max(0, Number(q.correctOptionIndex)) : 0
+                  correctOptionIndex: Number.isInteger(Number(q.correctOptionIndex)) ? Math.max(0, Number(q.correctOptionIndex)) : 0,
+                  expectedKeywords: Array.isArray(q.expectedKeywords)
+                    ? q.expectedKeywords.map((k) => String(k || '').trim()).filter(Boolean)
+                    : [],
+                  referenceAnswer: typeof q.referenceAnswer === 'string' ? q.referenceAnswer.trim() : ''
                 }))
             : [];
           return {
@@ -349,7 +363,7 @@ class KnowEdgeService {
     if (obj.status !== 'Evaluated') {
       obj.assignedSections = (obj.assignedSections || []).map((sec) => ({
         ...sec,
-        questions: (sec.questions || []).map(({ correctOptionIndex, ...rest }) => rest)
+        questions: (sec.questions || []).map(({ correctOptionIndex, referenceAnswer, expectedKeywords, ...rest }) => rest)
       }));
     }
     return obj;
@@ -379,7 +393,9 @@ class KnowEdgeService {
     }
 
     const previouslySubmittedNonVideo = Boolean(session.sessionPayload?.submittedAt);
-    const nonVideoSections = (session.assignedSections || []).filter((s) => s.key !== 'video_pitch');
+    const nonVideoSections = (session.assignedSections || []).filter(
+      (s) => s.key !== 'video_pitch' && s.key !== 'mock_interview'
+    );
     const isSecLocked = (sec) => !sec.allowRetake && (previouslySubmittedNonVideo || isSectionSubmitted(sec));
     const hasEditableNonVideo = nonVideoSections.some((sec) => !isSecLocked(sec));
 
@@ -389,7 +405,7 @@ class KnowEdgeService {
 
     if (sectionAnswers && typeof sectionAnswers === 'object' && Array.isArray(session.assignedSections)) {
       session.assignedSections.forEach((sec) => {
-        if (sec.key === 'video_pitch') return;
+        if (sec.key === 'video_pitch' || sec.key === 'mock_interview') return;
         const answers = sectionAnswers[sec.key];
         if (!Array.isArray(answers) || sec.questions.length === 0) return;
 
@@ -538,6 +554,121 @@ class KnowEdgeService {
     session.videoPitch = null;
     const pitchSec = (session.assignedSections || []).find((s) => s.key === 'video_pitch');
     if (pitchSec) pitchSec.sectionScore = null;
+
+    if (session.status !== 'Evaluated') {
+      session.score = this.computeAverageScore(session);
+      if (session.score === null) session.status = 'Invited';
+    }
+    await session.save();
+
+    return this.sanitizeStudentSession(session);
+  }
+
+  async uploadMockInterviewVideo(userId, sessionId, questionIndex, file, { transcript = '', durationSeconds = 0, audioMetrics = null } = {}) {
+    if (!mongoose.isValidObjectId(sessionId)) throw httpError('Invalid KnowEdge session ID', 400);
+    if (!file) throw httpError('Video file is required', 400);
+
+    const qIdx = Number(questionIndex);
+    const studentId = await this.getStudentProfileId(userId);
+    const session = await KnowEdgeSession.findOne({ _id: sessionId, studentId }).populate('jobId', 'title requiredSkills');
+    if (!session) throw httpError('KnowEdge session not found', 404);
+
+    this.assertBeforeDeadline(session);
+
+    const interviewSec = (session.assignedSections || []).find((s) => s.key === 'mock_interview');
+    if (!interviewSec) throw httpError('AI Mock Technical Interview section is not assigned to this session', 404);
+    if (!Number.isInteger(qIdx) || qIdx < 0 || qIdx >= interviewSec.questions.length) {
+      throw httpError('Invalid interview question index', 400);
+    }
+
+    const question = interviewSec.questions[qIdx];
+    if (question.videoAnswer?.url && !interviewSec.allowRetake) {
+      throw httpError('Retake is not allowed for this AI Mock Technical Interview question', 403);
+    }
+
+    if (question.videoAnswer?.url && question.videoAnswer.url.startsWith('/uploads/videos/')) {
+      const oldPath = path.resolve(__dirname, '../../..', question.videoAnswer.url.replace(/^\//, ''));
+      fs.unlink(oldPath, () => {});
+    }
+
+    let parsedAudioMetrics = audioMetrics;
+    if (typeof audioMetrics === 'string' && audioMetrics.trim()) {
+      try { parsedAudioMetrics = JSON.parse(audioMetrics); } catch (_) { parsedAudioMetrics = null; }
+    }
+
+    const parsedDuration = Math.min(Math.max(Number(durationSeconds) || 0, 0), 180);
+    const aiEvaluation = evaluateMockInterviewAnswer({
+      prompt: question.prompt,
+      expectedKeywords: question.expectedKeywords || [],
+      referenceAnswer: question.referenceAnswer || '',
+      transcript,
+      durationSeconds: parsedDuration,
+      requiredSkills: session.jobId?.requiredSkills || [],
+      audioMetrics: parsedAudioMetrics
+    });
+
+    question.videoAnswer = {
+      url: `/uploads/videos/${file.filename}`,
+      durationSeconds: parsedDuration,
+      transcript: String(transcript || '').trim(),
+      recordedAt: new Date(),
+      aiEvaluation
+    };
+
+    const answeredScores = interviewSec.questions
+      .map((q) => q.videoAnswer?.aiEvaluation?.score)
+      .filter((v) => typeof v === 'number' && !Number.isNaN(v));
+    interviewSec.sectionScore = answeredScores.length > 0
+      ? Math.round(answeredScores.reduce((acc, v) => acc + v, 0) / answeredScores.length)
+      : null;
+
+    session.rubric = {
+      ...(session.rubric || {}),
+      technical: interviewSec.sectionScore ?? session.rubric?.technical ?? null
+    };
+
+    if (session.status !== 'Evaluated') {
+      session.score = this.computeAverageScore(session) ?? interviewSec.sectionScore;
+      session.status = 'Submitted';
+    }
+    session.submittedAt = new Date();
+    await session.save();
+
+    return this.sanitizeStudentSession(session);
+  }
+
+  async deleteMockInterviewVideo(userId, sessionId, questionIndex) {
+    if (!mongoose.isValidObjectId(sessionId)) throw httpError('Invalid KnowEdge session ID', 400);
+
+    const qIdx = Number(questionIndex);
+    const studentId = await this.getStudentProfileId(userId);
+    const session = await KnowEdgeSession.findOne({ _id: sessionId, studentId });
+    if (!session) throw httpError('KnowEdge session not found', 404);
+
+    const interviewSec = (session.assignedSections || []).find((s) => s.key === 'mock_interview');
+    if (!interviewSec) throw httpError('AI Mock Technical Interview section is not assigned to this session', 404);
+    if (!Number.isInteger(qIdx) || qIdx < 0 || qIdx >= interviewSec.questions.length) {
+      throw httpError('Invalid interview question index', 400);
+    }
+
+    const question = interviewSec.questions[qIdx];
+    if (question.videoAnswer?.url && !interviewSec.allowRetake) {
+      throw httpError('Retake or removal is not allowed for this AI Mock Technical Interview section', 403);
+    }
+
+    if (question.videoAnswer?.url && question.videoAnswer.url.startsWith('/uploads/videos/')) {
+      const oldPath = path.resolve(__dirname, '../../..', question.videoAnswer.url.replace(/^\//, ''));
+      fs.unlink(oldPath, () => {});
+    }
+
+    question.videoAnswer = null;
+
+    const answeredScores = interviewSec.questions
+      .map((q) => q.videoAnswer?.aiEvaluation?.score)
+      .filter((v) => typeof v === 'number' && !Number.isNaN(v));
+    interviewSec.sectionScore = answeredScores.length > 0
+      ? Math.round(answeredScores.reduce((acc, v) => acc + v, 0) / answeredScores.length)
+      : null;
 
     if (session.status !== 'Evaluated') {
       session.score = this.computeAverageScore(session);
