@@ -89,6 +89,7 @@ class KnowEdgeService {
   getInterviewBank({ category = '' } = {}) {
     return getGlobalInterviewBank(category);
   }
+
   async getRecruiterProfileId(userId) {
     const profile = await RecruiterProfile.findOne({ userId }).select('_id companyName');
     if (!profile) throw httpError('Recruiter profile not found', 404);
@@ -565,6 +566,7 @@ class KnowEdgeService {
 
     return this.sanitizeStudentSession(session);
   }
+
   async uploadMockInterviewVideo(userId, sessionId, questionIndex, file, { transcript = '', durationSeconds = 0, audioMetrics = null } = {}) {
     if (!mongoose.isValidObjectId(sessionId)) throw httpError('Invalid KnowEdge session ID', 400);
     if (!file) throw httpError('Video file is required', 400);

@@ -484,6 +484,7 @@ export default function StudentKnowEdge({ user, onBack, onViewApplications, onBr
                     </div>
                   );
                 }
+
                 const secLocked = isSectionLocked(sec);
 
                 return (
