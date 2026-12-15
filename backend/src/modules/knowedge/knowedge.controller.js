@@ -15,7 +15,6 @@ class KnowEdgeController {
       return successResponse(res, 200, 'Global KnowEdge Mock Interview bank retrieved', bank);
     } catch (error) { next(error); }
   }
-
   async updateJobConfig(req, res, next) {
     try {
       const config = await knowEdgeService.updateJobExamConfig(req.user._id, req.params.jobId, req.body);
@@ -75,7 +74,6 @@ class KnowEdgeController {
       return successResponse(res, 200, 'KnowEdge video pitch removed', session);
     } catch (error) { next(error); }
   }
-
   async uploadMockInterviewVideo(req, res, next) {
     try {
       const session = await knowEdgeService.uploadMockInterviewVideo(

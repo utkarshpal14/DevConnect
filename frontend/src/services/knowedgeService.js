@@ -28,7 +28,6 @@ export const getGlobalMcqBank = (category = '') =>
 
 export const getGlobalInterviewBank = (category = '') =>
   request(`/interview-bank${category ? `?category=${encodeURIComponent(category)}` : ''}`);
-
 export const updateKnowEdgeJobConfig = (jobId, config) =>
   request(`/job/${jobId}/config`, {
     method: 'PUT',
@@ -71,7 +70,6 @@ export const uploadKnowEdgeVideoPitch = (sessionId, fileOrBlob, { transcript = '
 
 export const deleteKnowEdgeVideoPitch = (sessionId) =>
   request(`/${sessionId}/video-pitch`, { method: 'DELETE' });
-
 export const uploadMockInterviewVideo = (sessionId, questionIndex, fileOrBlob, { transcript = '', durationSeconds = 0, audioMetrics = null, filename = 'mock-interview-answer.webm' } = {}) => {
   const formData = new FormData();
   formData.append('video', fileOrBlob, fileOrBlob.name || filename);

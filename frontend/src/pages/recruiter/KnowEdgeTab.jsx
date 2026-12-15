@@ -596,7 +596,6 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
                             ))}
                           </div>
                         )}
-
                         {sec.key === 'mock_interview' && (
                           <div style={{ marginTop: '8px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px' }}>
                             <input
@@ -712,7 +711,6 @@ export default function KnowEdgeTab({ jobs = [], onJobConfigUpdated, onSessionUp
                           </div>
                         );
                       })()}
-
                       {/* Shared Global Mock Technical Interview Bank */}
                       {sec.key === 'mock_interview' && interviewQuestions.length > 0 && (() => {
                         const existingSet = new Set((sec.questionPool || []).map((q) => q.prompt.trim().toLowerCase()));
