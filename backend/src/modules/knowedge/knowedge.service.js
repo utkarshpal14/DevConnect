@@ -197,7 +197,10 @@ class KnowEdgeService {
     // Sync unsubmitted 'Invited' sessions so invited students get updated sections, MCQs, and deadline
     const unsubmitted = await KnowEdgeSession.find({ jobId, recruiterId, status: 'Invited' });
     for (const sess of unsubmitted) {
-      if (sess.submittedAt || sess.videoPitch?.url) continue;
+      const hasAnyVideoAnswer = (sess.assignedSections || []).some((sec) =>
+        (sec.questions || []).some((q) => Boolean(q.videoAnswer?.url))
+      );
+      if (sess.submittedAt || sess.videoPitch?.url || hasAnyVideoAnswer) continue;
       const assigned = buildAssignedSections(job.knowEdgeConfig || {});
       sess.sections = assigned.map((s) => s.key);
       sess.assignedSections = assigned;
